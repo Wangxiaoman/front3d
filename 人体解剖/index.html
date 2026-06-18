@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D 人体解剖</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "PingFang SC", "Microsoft YaHei", Arial, sans-serif; color: #fff; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #title {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 20px; font-weight: 600; letter-spacing: 2px;
+    text-shadow: 0 0 12px rgba(120,220,180,0.8);
+    pointer-events: none; z-index: 10;
+  }
+
+  #sidebar {
+    position: fixed; top: 60px; left: 16px; width: 220px;
+    background: rgba(15,30,28,0.6); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,220,180,0.25); border-radius: 10px;
+    padding: 14px 16px; z-index: 10;
+  }
+  #sidebar h3 { font-size: 13px; color: #9fe8c8; margin-bottom: 10px; }
+  #sidebar .layer { margin: 8px 0; }
+  #sidebar .layer-head { display: flex; align-items: center; gap: 6px; }
+  #sidebar .layer input[type=checkbox] { accent-color: #5fcfa8; }
+  #sidebar .layer label { font-size: 13px; cursor: pointer; }
+  #sidebar .layer .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+  #sidebar .layer .opacity { margin-top: 4px; }
+  #sidebar .layer .opacity input { width: 100%; accent-color: #5fcfa8; }
+  #sidebar .preset-row, #sidebar .view-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  #sidebar button {
+    background: rgba(95,207,168,0.18); color: #d6f5e8;
+    border: 1px solid rgba(95,207,168,0.4); border-radius: 6px;
+    padding: 5px 10px; cursor: pointer; font-size: 12px;
+  }
+  #sidebar button:hover { background: rgba(95,207,168,0.35); }
+
+  #info {
+    position: fixed; top: 60px; right: 16px; width: 300px;
+    background: rgba(15,30,28,0.65); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,220,180,0.3); border-radius: 10px;
+    padding: 18px; z-index: 10;
+    transform: translateX(120%); transition: transform 0.4s ease;
+  }
+  #info.show { transform: translateX(0); }
+  #info h2 { font-size: 18px; color: #b5f0d8; margin-bottom: 4px; }
+  #info .en { font-size: 12px; color: #88c8b0; margin-bottom: 10px; }
+  #info .row { display: flex; justify-content: space-between; font-size: 13px; margin: 6px 0; }
+  #info .row .k { color: #88c8b0; }
+  #info .row .v { color: #e8f5ee; }
+  #info .desc { font-size: 12px; color: #c8e0d4; margin-top: 10px; line-height: 1.65; }
+  #info .tip { font-size: 11px; color: #88b8a0; margin-top: 8px; line-height: 1.6; padding: 8px; background: rgba(95,207,168,0.1); border-radius: 6px; border-left: 3px solid #5fcfa8; }
+  #info .close { position: absolute; top: 8px; right: 12px; cursor: pointer; color: #88c8b0; font-size: 16px; }
+  #info .close:hover { color: #fff; }
+
+  #tip {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #7fa890; z-index: 10; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="title">3D 人体解剖 · 分层展示</div>
+
+<div id="sidebar">
+  <h3>分层控制</h3>
+  <div class="layer">
+    <div class="layer-head">
+      <input type="checkbox" id="ck-skin" checked />
+      <span class="swatch" style="background:#f0c8a8"></span>
+      <label for="ck-skin">皮肤层</label>
+    </div>
+    <div class="opacity"><input type="range" min="0" max="100" value="60" data-layer="skin" /></div>
+  </div>
+  <div class="layer">
+    <div class="layer-head">
+      <input type="checkbox" id="ck-muscle" checked />
+      <span class="swatch" style="background:#b84030"></span>
+      <label for="ck-muscle">肌肉层</label>
+    </div>
+    <div class="opacity"><input type="range" min="0" max="100" value="90" data-layer="muscle" /></div>
+  </div>
+  <div class="layer">
+    <div class="layer-head">
+      <input type="checkbox" id="ck-bone" />
+      <span class="swatch" style="background:#e8e0c0"></span>
+      <label for="ck-bone">骨骼层</label>
+    </div>
+    <div class="opacity"><input type="range" min="0" max="100" value="100" data-layer="bone" /></div>
+  </div>
+  <div class="layer">
+    <div class="layer-head">
+      <input type="checkbox" id="ck-organ" />
+      <span class="swatch" style="background:#cc66dd"></span>
+      <label for="ck-organ">器官层</label>
+    </div>
+    <div class="opacity"><input type="range" min="0" max="100" value="100" data-layer="organ" /></div>
+  </div>
+
+  <h3>预设</h3>
+  <div class="preset-row">
+    <button data-preset="all">全部显示</button>
+    <button data-preset="bone">只看骨骼</button>
+    <button data-preset="organ">只看器官</button>
+  </div>
+
+  <h3 style="margin-top:14px">视角</h3>
+  <div class="view-row">
+    <button data-view="front">正面</button>
+    <button data-view="side">侧面</button>
+    <button data-view="back">背面</button>
+    <button data-view="top">俯视</button>
+  </div>
+</div>
+
+<div id="info">
+  <span class="close" id="info-close">×</span>
+  <h2 id="info-name"></h2>
+  <div class="en" id="info-en"></div>
+  <div class="row"><span class="k">位置</span><span class="v" id="info-pos"></span></div>
+  <div class="row"><span class="k">所属系统</span><span class="v" id="info-sys"></span></div>
+  <div class="row"><span class="k">重量（参考）</span><span class="v" id="info-weight"></span></div>
+  <div class="desc" id="info-desc"></div>
+  <div class="tip" id="info-tip"></div>
+</div>
+
+<div id="tip">左键拖拽旋转 · 滚轮缩放 · 点击器官查看详情</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+window.addEventListener('error', (e) => {
+  const tip = document.getElementById('tip');
+  if (tip) tip.innerHTML = `<span style="color:#ff8888">错误: ${e.message} (line ${e.lineno})</span>`;
+});
+
+// ============ 器官数据 ============
+const ORGANS = {
+  heart:    { name: '心脏', en: 'Heart', pos: '胸腔中央偏左', sys: '循环系统', weight: '约 300 g',
+    desc: '心脏是人体最强大的肌肉泵，通过收缩和舒张推动血液流经全身。',
+    tip: '健康提示：成年人静息心率约 60-100 次/分，长期规律有氧运动可使静息心率降低。' },
+  lungL:    { name: '左肺', en: 'Left Lung', pos: '胸腔左侧', sys: '呼吸系统', weight: '约 450 g',
+    desc: '左肺比右肺略小，因为心脏占据了左侧空间。左肺有 2 叶。',
+    tip: '健康提示：腹式深呼吸可增强肺活量，建议每天练习 5-10 分钟。' },
+  lungR:    { name: '右肺', en: 'Right Lung', pos: '胸腔右侧', sys: '呼吸系统', weight: '约 500 g',
+    desc: '右肺有 3 叶，含 10 个肺段，主要负责气体交换。',
+    tip: '健康提示：右肺下叶因解剖位置较低，卧床病人易发生坠积性肺炎。' },
+  liver:    { name: '肝脏', en: 'Liver', pos: '右上腹', sys: '消化系统', weight: '约 1500 g',
+    desc: '肝脏是人体最大的实质性器官，承担代谢、解毒、合成胆汁等 500+ 种功能。',
+    tip: '健康提示：肝脏具有强大的再生能力，切除 60% 仍可恢复原大小，但酗酒会导致不可逆损伤。' },
+  stomach:  { name: '胃', en: 'Stomach', pos: '左上腹', sys: '消化系统', weight: '空时约 250 g',
+    desc: '胃通过分泌胃酸和胃蛋白酶对食物进行机械和化学性消化。',
+    tip: '健康提示：细嚼慢咽（每口 20-30 次）可显著减轻胃的负担。' },
+  kidneyL:  { name: '左肾', en: 'Left Kidney', pos: '腰部左侧', sys: '泌尿系统', weight: '约 150 g',
+    desc: '肾脏每天过滤约 180 升血液，产生约 1.5-2 升尿液，清除代谢废物。',
+    tip: '健康提示：成年人每天建议饮水 1500-2000 ml，保护肾脏功能。' },
+  kidneyR:  { name: '右肾', en: 'Right Kidney', pos: '腰部右侧', sys: '泌尿系统', weight: '约 150 g',
+    desc: '右肾通常比左肾略低，因被肝脏下压。',
+    tip: '健康提示：高盐饮食会增加肾脏负担，建议每日盐摄入量 < 5 g。' },
+  brain:    { name: '脑', en: 'Brain', pos: '颅腔内', sys: '神经系统', weight: '约 1400 g',
+    desc: '大脑约有 860 亿个神经元，是人体最复杂的器官，控制思维、情感、运动。',
+    tip: '健康提示：规律睡眠（7-9 小时）有助于大脑清除 β-淀粉样蛋白，降低阿尔茨海默病风险。' },
+  ribcage:  { name: '肋骨', en: 'Rib Cage', pos: '胸腔', sys: '骨骼系统', weight: '—',
+    desc: '12 对肋骨围成胸廓，保护心脏和肺，参与呼吸运动。',
+    tip: '健康提示：肋骨骨折后 6-8 周可愈合，期间应避免剧烈咳嗽和外力冲击。' },
+  skull:    { name: '颅骨', en: 'Skull', pos: '头部', sys: '骨骼系统', weight: '约 1000 g',
+    desc: '颅骨由 23 块骨头组成，保护大脑和感觉器官。',
+    tip: '健康提示：婴幼儿颅骨未完全闭合，1.5-2 岁前需注意头部保护。' },
+  spine:    { name: '脊柱', en: 'Spine', pos: '背部中央', sys: '骨骼系统', weight: '—',
+    desc: '由 33 块椎骨组成，形成 S 形曲线，支撑身体并保护脊髓。',
+    tip: '健康提示：保持正确坐姿（耳朵-肩膀-髋关节成一直线）能有效预防颈椎病。' },
+  femur:    { name: '股骨', en: 'Femur', pos: '大腿', sys: '骨骼系统', weight: '—',
+    desc: '股骨是人体最长、最粗壮的骨骼，可承受约 1800 公斤压力。',
+    tip: '健康提示：30 岁后骨质开始流失，建议补钙（1000-1200 mg/天）和负重运动。' }
+};
+
+// ============ Three.js 初始化 ============
+const container = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2820);
+scene.fog = new THREE.Fog(0x1a2820, 25, 60);
+
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 6, 22);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 6;
+controls.maxDistance = 40;
+controls.target.set(0, 5, 0);
+
+// 灯光
+scene.add(new THREE.AmbientLight(0x9fb8a8, 0.7));
+const dirLight = new THREE.DirectionalLight(0xfff5e8, 0.9);
+dirLight.position.set(8, 15, 10);
+dirLight.castShadow = true;
+scene.add(dirLight);
+const fillLight = new THREE.DirectionalLight(0xa8c8b8, 0.4);
+fillLight.position.set(-8, 5, -8);
+scene.add(fillLight);
+const rimLight = new THREE.DirectionalLight(0xfff0d8, 0.5);
+rimLight.position.set(0, 5, -15);
+scene.add(rimLight);
+
+// 地面（柔和反射）
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(30, 64),
+  new THREE.MeshStandardMaterial({ color: 0x2a3a30, roughness: 0.55, metalness: 0.25 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ============ 通用工具 ============
+const bodyGroup = new THREE.Group();
+scene.add(bodyGroup);
+
+const layers = {
+  skin: new THREE.Group(),
+  muscle: new THREE.Group(),
+  bone: new THREE.Group(),
+  organ: new THREE.Group()
+};
+Object.values(layers).forEach(l => bodyGroup.add(l));
+
+const clickableOrgans = [];
+
+function setLayerVisible(group, visible) { group.visible = visible; }
+function addPart(group, geo, mat, pos, rot, scale, id) {
+  const mesh = new THREE.Mesh(geo, mat);
+  if (pos) mesh.position.set(pos[0], pos[1], pos[2]);
+  if (rot) mesh.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0);
+  if (scale) mesh.scale.set(scale[0], scale[1], scale[2]);
+  if (id) { mesh.userData = { id, organ: ORGANS[id] }; mesh.castShadow = true; clickableOrgans.push(mesh); }
+  else mesh.castShadow = true;
+  group.add(mesh);
+  return mesh;
+}
+
+// ============ 人体几何：使用 LatheGeometry 构造真实感的躯干/颈部/肢体轮廓 ============
+
+// 颈部到躯干侧面的轮廓
+function makeTorsoProfile() {
+  // 颈部（细）- 肩部（宽）- 胸 - 腰（收）- 髋
+  const pts = [];
+  // y: 0（颈底/肩下）到 4.5（髋部）
+  pts.push(new THREE.Vector2(0.55, 0));   // 颈根
+  pts.push(new THREE.Vector2(0.75, 0.4)); // 肩
+  pts.push(new THREE.Vector2(0.95, 0.8));
+  pts.push(new THREE.Vector2(1.05, 1.2));
+  pts.push(new THREE.Vector2(1.10, 1.6));
+  pts.push(new THREE.Vector2(1.05, 2.0));
+  pts.push(new THREE.Vector2(0.95, 2.4));
+  pts.push(new THREE.Vector2(0.85, 2.8));
+  pts.push(new THREE.Vector2(0.80, 3.2));
+  pts.push(new THREE.Vector2(0.85, 3.6));
+  pts.push(new THREE.Vector2(0.95, 4.0));
+  pts.push(new THREE.Vector2(1.00, 4.3));
+  pts.push(new THREE.Vector2(0.95, 4.5));
+  return pts;
+}
+function makeMuscleTorsoProfile() {
+  const pts = [];
+  pts.push(new THREE.Vector2(0.50, 0));
+  pts.push(new THREE.Vector2(0.78, 0.4));
+  pts.push(new THREE.Vector2(0.95, 0.85));
+  pts.push(new THREE.Vector2(1.00, 1.25));
+  pts.push(new THREE.Vector2(1.02, 1.65));
+  pts.push(new THREE.Vector2(0.95, 2.0));
+  pts.push(new THREE.Vector2(0.88, 2.4));
+  pts.push(new THREE.Vector2(0.78, 2.8));
+  pts.push(new THREE.Vector2(0.72, 3.2));
+  pts.push(new THREE.Vector2(0.78, 3.6));
+  pts.push(new THREE.Vector2(0.85, 4.0));
+  pts.push(new THREE.Vector2(0.90, 4.3));
+  pts.push(new THREE.Vector2(0.85, 4.5));
+  return pts;
+}
+
+// 大腿轮廓（沿 Y 轴）
+function makeThighProfile() {
+  const pts = [];
+  pts.push(new THREE.Vector2(0.40, 0));     // 髋侧（顶部）
+  pts.push(new THREE.Vector2(0.42, 0.3));
+  pts.push(new THREE.Vector2(0.40, 0.7));
+  pts.push(new THREE.Vector2(0.35, 1.2));
+  pts.push(new THREE.Vector2(0.28, 1.7));
+  pts.push(new THREE.Vector2(0.22, 2.2));
+  pts.push(new THREE.Vector2(0.20, 2.5));   // 膝部
+  return pts;
+}
+
+// 上臂轮廓
+function makeUpperArmProfile() {
+  const pts = [];
+  pts.push(new THREE.Vector2(0.22, 0));     // 肩
+  pts.push(new THREE.Vector2(0.24, 0.2));
+  pts.push(new THREE.Vector2(0.25, 0.5));   // 三角肌
+  pts.push(new THREE.Vector2(0.20, 0.9));
+  pts.push(new THREE.Vector2(0.15, 1.3));
+  pts.push(new THREE.Vector2(0.12, 1.7));
+  pts.push(new THREE.Vector2(0.10, 1.9));   // 肘
+  return pts;
+}
+
+// 小腿轮廓
+function makeCalfProfile() {
+  const pts = [];
+  pts.push(new THREE.Vector2(0.18, 0));
+  pts.push(new THREE.Vector2(0.20, 0.2));
+  pts.push(new THREE.Vector2(0.22, 0.5));   // 腓肠肌
+  pts.push(new THREE.Vector2(0.20, 0.9));
+  pts.push(new THREE.Vector2(0.15, 1.4));
+  pts.push(new THREE.Vector2(0.10, 1.8));
+  pts.push(new THREE.Vector2(0.08, 2.0));
+  return pts;
+}
+
+// ============ 皮肤层（外轮廓）============
+// 躯干
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xf0c8a8, roughness: 0.6, metalness: 0.0, transparent: true, opacity: 0.6 });
+addPart(layers.skin, new THREE.LatheGeometry(makeTorsoProfile(), 32), skinMat, [0, 4, 0]);
+
+// 头（椭球形）
+addPart(layers.skin, new THREE.SphereGeometry(1.0, 32, 32), skinMat, [0, 10.5, 0], [0, 0, 0], [0.95, 1.1, 0.95]);
+
+// 颈
+addPart(layers.skin, new THREE.CylinderGeometry(0.4, 0.55, 0.8, 24), skinMat, [0, 9.2, 0]);
+
+// 上臂
+addPart(layers.skin, new THREE.LatheGeometry(makeUpperArmProfile(), 16), skinMat, [0, 0, 0], [0, 0, Math.PI/2 + Math.PI/16], [1, 1, 1])
+  .translateY(1.0);
+const armL = layers.skin.children[layers.skin.children.length - 1];
+armL.position.set(-1.0, 8.0, 0);
+const armR = armL.clone();
+armR.position.x = 1.0;
+armR.rotation.z = -Math.PI/2 - Math.PI/16;
+layers.skin.add(armR);
+
+// 前臂
+function makeForearmProfile() {
+  const pts = [];
+  pts.push(new THREE.Vector2(0.10, 0));
+  pts.push(new THREE.Vector2(0.11, 0.3));
+  pts.push(new THREE.Vector2(0.10, 0.7));
+  pts.push(new THREE.Vector2(0.085, 1.1));
+  pts.push(new THREE.Vector2(0.07, 1.5));
+  pts.push(new THREE.Vector2(0.06, 1.7));
+  return pts;
+}
+addPart(layers.skin, new THREE.LatheGeometry(makeForearmProfile(), 16), skinMat, [0,0,0], [0,0,Math.PI/2+Math.PI/16])
+  .translateY(0.9);
+const foreL = layers.skin.children[layers.skin.children.length - 1];
+foreL.position.set(-1.45, 5.9, 0.1);
+const foreR = foreL.clone();
+foreR.position.x = 1.45;
+foreR.rotation.z = -Math.PI/2 - Math.PI/16;
+layers.skin.add(foreR);
+
+// 手
+addPart(layers.skin, new THREE.SphereGeometry(0.18, 12, 12), skinMat, [-1.55, 4.9, 0.1], null, [0.7, 1, 0.5]);
+addPart(layers.skin, new THREE.SphereGeometry(0.18, 12, 12), skinMat, [1.55, 4.9, 0.1], null, [0.7, 1, 0.5]);
+
+// 大腿
+addPart(layers.skin, new THREE.LatheGeometry(makeThighProfile(), 16), skinMat, [0,0,0], null, [1, 1, 1])
+  .translateY(1.25);
+const thighL = layers.skin.children[layers.skin.children.length - 1];
+thighL.position.set(-0.6, 0.2, 0);
+const thighR = thighL.clone();
+thighR.position.x = 0.6;
+layers.skin.add(thighR);
+
+// 小腿
+addPart(layers.skin, new THREE.LatheGeometry(makeCalfProfile(), 16), skinMat, [0,0,0], null, [1, 1, 1])
+  .translateY(1.0);
+const calfL = layers.skin.children[layers.skin.children.length - 1];
+calfL.position.set(-0.65, -1.0, -0.1);
+const calfR = calfL.clone();
+calfR.position.x = 0.65;
+layers.skin.add(calfR);
+
+// 脚
+addPart(layers.skin, new THREE.BoxGeometry(0.35, 0.2, 0.7), skinMat, [-0.65, -2.2, 0.15]);
+addPart(layers.skin, new THREE.BoxGeometry(0.35, 0.2, 0.7), skinMat, [0.65, -2.2, 0.15]);
+
+// ============ 肌肉层 ============
+const muscleMat = new THREE.MeshStandardMaterial({ color: 0xb84030, roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.9 });
+
+// 躯干肌肉（稍小于皮肤）
+addPart(layers.muscle, new THREE.LatheGeometry(makeMuscleTorsoProfile(), 32), muscleMat, [0, 4, 0]);
+
+// 胸大肌（左右两块）
+addPart(layers.muscle, new THREE.SphereGeometry(0.55, 16, 16), muscleMat, [-0.45, 7.6, 0.85], null, [1, 0.7, 0.45]);
+addPart(layers.muscle, new THREE.SphereGeometry(0.55, 16, 16), muscleMat, [0.45, 7.6, 0.85], null, [1, 0.7, 0.45]);
+
+// 腹肌（6 块）
+for (let r = 0; r < 3; r++) {
+  for (let c = 0; c < 2; c++) {
+    addPart(layers.muscle, new THREE.BoxGeometry(0.45, 0.45, 0.15), muscleMat,
+      [c * 0.5 - 0.25, 6.4 - r * 0.55, 0.85]);
+  }
+}
+
+// 前锯肌（肋骨侧面的锯齿状）
+for (let i = 0; i < 5; i++) {
+  addPart(layers.muscle, new THREE.SphereGeometry(0.2, 8, 8), muscleMat,
+    [0, 6.8 - i * 0.25, 0.6 + i * 0.02], null, [0.6, 0.4, 0.4]);
+}
+
+// 斜方肌（颈到肩）
+addPart(layers.muscle, new THREE.ConeGeometry(1.5, 1.2, 4), muscleMat, [0, 8.4, -0.2], [Math.PI/2, Math.PI/4, 0]);
+
+// 三角肌（肩部）
+addPart(layers.muscle, new THREE.SphereGeometry(0.35, 16, 16), muscleMat, [-1.0, 8.0, 0], null, [1, 0.8, 0.8]);
+addPart(layers.muscle, new THREE.SphereGeometry(0.35, 16, 16), muscleMat, [1.0, 8.0, 0], null, [1, 0.8, 0.8]);
+
+// 肱二头肌（手臂上段前侧）
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.18, 0.6, 6, 12), muscleMat, [-1.0, 7.5, 0.15], [0, 0, 0], [1, 1, 0.8]);
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.18, 0.6, 6, 12), muscleMat, [1.0, 7.5, 0.15], [0, 0, 0], [1, 1, 0.8]);
+
+// 肱三头肌（手臂上段后侧）
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.15, 0.6, 6, 12), muscleMat, [-1.0, 7.5, -0.15], [0, 0, 0], [1, 1, 0.8]);
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.15, 0.6, 6, 12), muscleMat, [1.0, 7.5, -0.15], [0, 0, 0], [1, 1, 0.8]);
+
+// 股四头肌（大腿前侧，三束）
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.22, 1.0, 6, 12), muscleMat, [-0.6, 0.7, 0.25], [0, 0, 0], [1, 1, 0.7]);
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.22, 1.0, 6, 12), muscleMat, [0.6, 0.7, 0.25], [0, 0, 0], [1, 1, 0.7]);
+
+// 内收肌（大腿内侧）
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.15, 0.8, 6, 12), muscleMat, [-0.25, 0.6, 0.0]);
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.15, 0.8, 6, 12), muscleMat, [0.25, 0.6, 0.0]);
+
+// 腓肠肌（小腿后侧）
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.18, 0.6, 6, 12), muscleMat, [-0.65, -0.6, -0.2]);
+addPart(layers.muscle, new THREE.CapsuleGeometry(0.18, 0.6, 6, 12), muscleMat, [0.65, -0.6, -0.2]);
+
+// 臀大肌
+addPart(layers.muscle, new THREE.SphereGeometry(0.55, 16, 16), muscleMat, [-0.55, 0.0, -0.4], null, [1, 0.8, 1]);
+addPart(layers.muscle, new THREE.SphereGeometry(0.55, 16, 16), muscleMat, [0.55, 0.0, -0.4], null, [1, 0.8, 1]);
+
+// ============ 骨骼层 ============
+const boneMat = new THREE.MeshStandardMaterial({ color: 0xeadcb0, roughness: 0.35, metalness: 0.15, transparent: true, opacity: 1.0 });
+
+// 颅骨（更扁圆 + 颧骨）
+addPart(layers.bone, new THREE.SphereGeometry(0.9, 24, 24), boneMat, [0, 10.5, 0], null, [0.95, 1.1, 1.0], 'skull');
+// 颅骨细节（眼眶凹陷用更暗材质表示——简化：只加颧骨）
+addPart(layers.bone, new THREE.SphereGeometry(0.12, 12, 12), boneMat, [-0.32, 10.3, 0.7]);
+addPart(layers.bone, new THREE.SphereGeometry(0.12, 12, 12), boneMat, [0.32, 10.3, 0.7]);
+// 下颌骨
+addPart(layers.bone, new THREE.SphereGeometry(0.35, 12, 12), boneMat, [0, 9.7, 0.4], null, [1, 0.6, 0.8]);
+
+// 颈椎
+for (let i = 0; i < 7; i++) {
+  addPart(layers.bone, new THREE.CylinderGeometry(0.12, 0.12, 0.12, 12), boneMat, [0, 9.0 - i * 0.14, -0.2]);
+}
+// 胸椎（12 节，肋骨连接）
+for (let i = 0; i < 12; i++) {
+  addPart(layers.bone, new THREE.CylinderGeometry(0.12, 0.14, 0.15, 12), boneMat, [0, 7.6 - i * 0.18, -0.35]);
+}
+// 腰椎
+for (let i = 0; i < 5; i++) {
+  addPart(layers.bone, new THREE.CylinderGeometry(0.15, 0.15, 0.2, 12), boneMat, [0, 5.3 - i * 0.22, -0.3]);
+}
+// 骶骨（融合）
+addPart(layers.bone, new THREE.BoxGeometry(0.4, 0.5, 0.2), boneMat, [0, 3.9, -0.4], null, null, 'spine');
+
+// 肋骨（12 对，从胸椎向外弯曲）
+const ribGroup = new THREE.Group();
+ribGroup.position.set(0, 6.6, -0.35);
+ribGroup.userData = { id: 'ribcage', organ: ORGANS.ribcage };
+clickableOrgans.push(ribGroup);
+for (let i = 0; i < 12; i++) {
+  const y = i * 0.18;
+  // 肋骨横截面：椭圆环
+  const rib = new THREE.Mesh(new THREE.TorusGeometry(0.85 - i * 0.03, 0.04, 6, 24, Math.PI), boneMat);
+  rib.scale.set(1.0, 0.4, 0.7);
+  rib.position.y = y;
+  ribGroup.add(rib);
+}
+layers.bone.add(ribGroup);
+
+// 胸骨
+addPart(layers.bone, new THREE.BoxGeometry(0.18, 1.4, 0.06), boneMat, [0, 7.0, 0.7]);
+
+// 锁骨
+addPart(layers.bone, new THREE.TorusGeometry(0.45, 0.05, 6, 16, Math.PI), boneMat, [0, 8.2, 0.3], [0, 0, -Math.PI/4]);
+addPart(layers.bone, new THREE.TorusGeometry(0.45, 0.05, 6, 16, Math.PI), boneMat, [0, 8.2, 0.3], [0, 0, Math.PI/4]);
+
+// 肩胛骨
+addPart(layers.bone, new THREE.BoxGeometry(0.5, 0.7, 0.05), boneMat, [-1.0, 7.5, -0.6], [0, 0, 0.2]);
+addPart(layers.bone, new THREE.BoxGeometry(0.5, 0.7, 0.05), boneMat, [1.0, 7.5, -0.6], [0, 0, -0.2]);
+
+// 骨盆
+addPart(layers.bone, new THREE.TorusGeometry(0.7, 0.1, 6, 24, Math.PI), boneMat, [0, 0.4, -0.05], [0, Math.PI, 0]);
+
+// 股骨（带球头）
+addPart(layers.bone, new THREE.SphereGeometry(0.22, 16, 16), boneMat, [-0.6, 0.8, 0], null, null, 'femur');
+addPart(layers.bone, new THREE.CylinderGeometry(0.13, 0.11, 2.2, 12), boneMat, [-0.6, -0.3, 0]);
+addPart(layers.bone, new THREE.SphereGeometry(0.22, 16, 16), boneMat, [0.6, 0.8, 0], null, null, 'femur');
+addPart(layers.bone, new THREE.CylinderGeometry(0.13, 0.11, 2.2, 12), boneMat, [0.6, -0.3, 0]);
+
+// 髌骨
+addPart(layers.bone, new THREE.SphereGeometry(0.1, 12, 12), boneMat, [-0.6, -1.45, 0.12], null, [1, 0.6, 0.8]);
+addPart(layers.bone, new THREE.SphereGeometry(0.1, 12, 12), boneMat, [0.6, -1.45, 0.12], null, [1, 0.6, 0.8]);
+
+// 胫骨
+addPart(layers.bone, new THREE.CylinderGeometry(0.09, 0.07, 1.8, 12), boneMat, [-0.6, -2.4, 0.02]);
+addPart(layers.bone, new THREE.CylinderGeometry(0.09, 0.07, 1.8, 12), boneMat, [0.6, -2.4, 0.02]);
+
+// 肱骨
+addPart(layers.bone, new THREE.CylinderGeometry(0.09, 0.08, 1.8, 12), boneMat, [-1.0, 7.5, 0]);
+addPart(layers.bone, new THREE.CylinderGeometry(0.09, 0.08, 1.8, 12), boneMat, [1.0, 7.5, 0]);
+// 尺骨
+addPart(layers.bone, new THREE.CylinderGeometry(0.06, 0.05, 1.5, 12), boneMat, [-1.5, 5.9, 0.05]);
+addPart(layers.bone, new THREE.CylinderGeometry(0.06, 0.05, 1.5, 12), boneMat, [1.5, 5.9, 0.05]);
+// 桡骨
+addPart(layers.bone, new THREE.CylinderGeometry(0.05, 0.04, 1.5, 12), boneMat, [-1.4, 5.9, 0.05]);
+addPart(layers.bone, new THREE.CylinderGeometry(0.05, 0.04, 1.5, 12), boneMat, [1.4, 5.9, 0.05]);
+
+// ============ 器官层 ============
+const organData = [
+  { id: 'lungL', geo: new THREE.SphereGeometry(0.7, 24, 24), pos: [-0.8, 7.4, 0.3], color: 0xffaaaa, scale: [0.85, 1.4, 0.85] },
+  { id: 'lungR', geo: new THREE.SphereGeometry(0.8, 24, 24), pos: [0.8, 7.4, 0.3], color: 0xffaaaa, scale: [0.85, 1.4, 0.85] },
+  { id: 'heart', geo: new THREE.SphereGeometry(0.45, 24, 24), pos: [-0.1, 6.9, 0.9], color: 0xaa2233, scale: [1.1, 1.0, 0.9] },
+  { id: 'liver', geo: new THREE.SphereGeometry(0.7, 24, 24), pos: [0.7, 6.3, 0.6], color: 0x6a2d12, scale: [1.3, 0.7, 0.9] },
+  { id: 'stomach', geo: new THREE.SphereGeometry(0.55, 24, 24), pos: [-0.6, 6.1, 0.7], color: 0xdd9988, scale: [1, 1.2, 0.9] },
+  { id: 'kidneyL', geo: new THREE.SphereGeometry(0.3, 16, 16), pos: [-0.85, 5.6, -0.3], color: 0x884422, scale: [0.7, 1, 0.5] },
+  { id: 'kidneyR', geo: new THREE.SphereGeometry(0.3, 16, 16), pos: [0.85, 5.6, -0.3], color: 0x884422, scale: [0.7, 1, 0.5] }
+];
+organData.forEach(o => {
+  const mat = new THREE.MeshStandardMaterial({ color: o.color, roughness: 0.5, metalness: 0.1, transparent: true, opacity: 1.0, emissive: o.color, emissiveIntensity: 0.15 });
+  const mesh = new THREE.Mesh(o.geo, mat);
+  mesh.position.set(o.pos[0], o.pos[1], o.pos[2]);
+  mesh.scale.set(o.scale[0], o.scale[1], o.scale[2]);
+  mesh.userData = { id: o.id, organ: ORGANS[o.id] };
+  clickableOrgans.push(mesh);
+  layers.organ.add(mesh);
+});
+
+// 脑
+const brainMat = new THREE.MeshStandardMaterial({ color: 0xf2b8a0, roughness: 0.6, metalness: 0.0, transparent: true, opacity: 1.0, emissive: 0xf2b8a0, emissiveIntensity: 0.1 });
+const brain = new THREE.Mesh(new THREE.SphereGeometry(0.85, 24, 24), brainMat);
+brain.position.set(0, 10.55, 0);
+brain.scale.set(1.0, 0.95, 1.1);
+// 加脑沟纹
+for (let i = 0; i < 12; i++) {
+  const groove = new THREE.Mesh(new THREE.TorusGeometry(0.2 + (i%3)*0.15, 0.02, 6, 16), new THREE.MeshStandardMaterial({ color: 0xc88870, roughness: 0.7 }));
+  groove.position.set((i%3-1)*0.3, 10.5 + Math.sin(i)*0.1, 0.4);
+  groove.rotation.set(Math.PI/2, 0, i * 0.3);
+  brain.add(groove);
+}
+brain.userData = { id: 'brain', organ: ORGANS.brain };
+clickableOrgans.push(brain);
+layers.organ.add(brain);
+
+// ============ 分层控制 ============
+const layerConfig = {
+  skin: { visible: true, opacity: 0.6, mat: skinMat },
+  muscle: { visible: true, opacity: 0.9, mat: muscleMat },
+  bone: { visible: false, opacity: 1.0, mat: boneMat },
+  organ: { visible: false, opacity: 1.0, mat: null }
+};
+
+document.querySelectorAll('#sidebar input[type=checkbox]').forEach(cb => {
+  const layer = cb.id.replace('ck-', '');
+  cb.addEventListener('change', () => {
+    layerConfig[layer].visible = cb.checked;
+    setLayerVisible(layers[layer], cb.checked);
+  });
+});
+document.querySelectorAll('#sidebar input[type=range][data-layer]').forEach(r => {
+  const layer = r.dataset.layer;
+  r.addEventListener('input', () => {
+    const op = r.value / 100;
+    layerConfig[layer].opacity = op;
+    if (layerConfig[layer].mat) {
+      layerConfig[layer].mat.opacity = op;
+    } else {
+      layers.organ.traverse(o => { if (o.material) o.material.opacity = op; });
+    }
+  });
+});
+
+const presets = {
+  all: { skin: [true, 0.6], muscle: [true, 0.8], bone: [true, 0.8], organ: [true, 0.9] },
+  bone: { skin: [false, 0.6], muscle: [false, 0.9], bone: [true, 1.0], organ: [false, 1.0] },
+  organ: { skin: [false, 0.6], muscle: [false, 0.9], bone: [false, 1.0], organ: [true, 1.0] }
+};
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const p = presets[btn.dataset.preset];
+    Object.entries(p).forEach(([layer, [vis, op]]) => {
+      const cb = document.getElementById('ck-' + layer);
+      cb.checked = vis;
+      layerConfig[layer].visible = vis;
+      setLayerVisible(layers[layer], vis);
+      layerConfig[layer].opacity = op;
+      const r = document.querySelector(`input[type=range][data-layer="${layer}"]`);
+      r.value = op * 100;
+      if (layerConfig[layer].mat) layerConfig[layer].mat.opacity = op;
+      else layers.organ.traverse(o => { if (o.material) o.material.opacity = op; });
+    });
+  });
+});
+
+const views = {
+  front: { pos: [0, 6, 22], target: [0, 5, 0] },
+  side:  { pos: [22, 6, 0], target: [0, 5, 0] },
+  back:  { pos: [0, 6, -22], target: [0, 5, 0] },
+  top:   { pos: [0, 22, 0.1], target: [0, 0, 0] }
+};
+let camAnim = null;
+document.querySelectorAll('[data-view]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const v = views[btn.dataset.view];
+    camAnim = { fromPos: camera.position.clone(), toPos: new THREE.Vector3(...v.pos),
+                fromTgt: controls.target.clone(), toTgt: new THREE.Vector3(...v.target),
+                start: performance.now() };
+  });
+});
+
+// ============ 点击器官 ============
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let mouseDown = null;
+renderer.domElement.addEventListener('mousedown', e => { if (e.button === 0) mouseDown = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('mouseup', e => {
+  if (!mouseDown) return;
+  const dx = e.clientX - mouseDown.x, dy = e.clientY - mouseDown.y;
+  if (dx*dx + dy*dy > 25) { mouseDown = null; return; }
+  mouseDown = null;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(clickableOrgans, true);
+  if (hits.length > 0) {
+    let obj = hits[0].object;
+    while (obj && !obj.userData?.organ) obj = obj.parent;
+    if (obj && obj.userData.organ) showOrganInfo(obj.userData.organ);
+  }
+});
+
+const infoEl = document.getElementById('info');
+function showOrganInfo(o) {
+  document.getElementById('info-name').textContent = o.name;
+  document.getElementById('info-en').textContent = o.en;
+  document.getElementById('info-pos').textContent = o.pos;
+  document.getElementById('info-sys').textContent = o.sys;
+  document.getElementById('info-weight').textContent = o.weight;
+  document.getElementById('info-desc').textContent = o.desc;
+  document.getElementById('info-tip').textContent = o.tip;
+  infoEl.classList.add('show');
+}
+document.getElementById('info-close').addEventListener('click', () => infoEl.classList.remove('show'));
+
+// 悬停高亮
+let hovered = null;
+renderer.domElement.addEventListener('mousemove', e => {
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(clickableOrgans, true);
+  let target = null;
+  if (hits.length > 0) {
+    let obj = hits[0].object;
+    while (obj && !obj.userData?.organ) obj = obj.parent;
+    if (obj && obj.userData.organ) target = obj;
+  }
+  if (target !== hovered) {
+    if (hovered) hovered.traverse(o => {
+      if (o.material && o.userData._oldEmI !== undefined) {
+        o.material.emissiveIntensity = o.userData._oldEmI;
+        o.userData._oldEmI = undefined;
+      }
+    });
+    if (target) target.traverse(o => {
+      if (o.material) {
+        o.userData._oldEmI = o.material.emissiveIntensity || 0;
+        o.material.emissive = new THREE.Color(0x5fcfa8);
+        o.material.emissiveIntensity = 0.5;
+      }
+    });
+    hovered = target;
+  }
+});
+
+skinMat.opacity = 0.6;
+muscleMat.opacity = 0.9;
+setLayerVisible(layers.organ, false);
+document.getElementById('ck-organ').checked = false;
+setLayerVisible(layers.bone, false);
+document.getElementById('ck-bone').checked = false;
+
+// ============ 动画循环 ============
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  // 心脏跳动
+  layers.organ.children.forEach(m => {
+    if (m.userData?.id === 'heart' && m.material) {
+      const s = 1 + Math.sin(performance.now() * 0.006) * 0.1;
+      m.scale.set(1.1 * s, 1.0 * s, 0.9 * s);
+    }
+  });
+  // 视角动画
+  if (camAnim) {
+    const t = Math.min(1, (performance.now() - camAnim.start) / 1000);
+    const k = t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
+    camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, k);
+    controls.target.lerpVectors(camAnim.fromTgt, camAnim.toTgt, k);
+    if (t >= 1) camAnim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

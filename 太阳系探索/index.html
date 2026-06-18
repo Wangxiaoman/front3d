@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>太阳系深空探测器航线可视化</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "PingFang SC", "Microsoft YaHei", Arial, sans-serif; color: #fff; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #title {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 20px; font-weight: 600; letter-spacing: 2px;
+    text-shadow: 0 0 12px rgba(80,180,255,0.8);
+    pointer-events: none; z-index: 10;
+  }
+
+  /* 左侧探测器列表 */
+  #sidebar {
+    position: fixed; top: 60px; left: 16px; width: 220px;
+    max-height: calc(100vh - 240px); overflow-y: auto;
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 10px; z-index: 10;
+  }
+  #sidebar h3 { font-size: 13px; color: #9fd0ff; margin-bottom: 8px; }
+  #sidebar .item {
+    font-size: 13px; padding: 7px 9px; margin: 2px 0; cursor: pointer;
+    border-radius: 6px; transition: background 0.2s;
+    border-left: 3px solid transparent;
+  }
+  #sidebar .item:hover { background: rgba(120,180,255,0.2); }
+  #sidebar .item.active { background: rgba(80,160,255,0.35); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 6px currentColor; }
+
+  /* 右侧信息面板 */
+  #info {
+    position: fixed; top: 60px; right: 16px; width: 300px;
+    background: rgba(10,20,40,0.6); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 16px; z-index: 10; transform: translateX(120%);
+    transition: transform 0.4s ease;
+  }
+  #info.show { transform: translateX(0); }
+  #info h2 { font-size: 18px; color: #ffe08a; margin-bottom: 4px; }
+  #info .en { font-size: 12px; color: #9fb4d8; margin-bottom: 10px; }
+  #info .row { display: flex; justify-content: space-between; font-size: 13px; margin: 6px 0; }
+  #info .row .k { color: #9fb4d8; }
+  #info .row .v { color: #e6f0ff; text-align: right; max-width: 60%; }
+  #info .desc { font-size: 12px; color: #c8d6f0; margin-top: 10px; line-height: 1.6; }
+  #info .close { position: absolute; top: 8px; right: 12px; cursor: pointer; color: #9fb4d8; font-size: 16px; }
+  #info .close:hover { color: #fff; }
+
+  /* 底部时间控制 */
+  #controls {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    width: min(720px, 92vw);
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 12px;
+    padding: 12px 16px; z-index: 10;
+  }
+  #controls .time-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  #controls .time-label { font-size: 12px; color: #9fb4d8; min-width: 60px; }
+  #controls .time-val { font-size: 13px; color: #ffe08a; min-width: 100px; }
+  #controls input[type=range] { flex: 1; accent-color: #5aaaff; }
+  #controls .btn-row { display: flex; justify-content: center; gap: 10px; }
+  #controls button {
+    background: rgba(80,160,255,0.2); color: #e6f0ff; border: 1px solid rgba(120,180,255,0.4);
+    border-radius: 20px; padding: 6px 14px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s;
+  }
+  #controls button:hover { background: rgba(80,160,255,0.45); }
+  #controls button.active { background: rgba(80,160,255,0.55); }
+
+  #tip {
+    position: fixed; bottom: 130px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #7fa8d8; z-index: 10; pointer-events: none;
+  }
+
+  #sidebar::-webkit-scrollbar { width: 6px; }
+  #sidebar::-webkit-scrollbar-thumb { background: rgba(120,180,255,0.3); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="title">深空探测器航线 · 太阳系探索</div>
+
+<div id="sidebar">
+  <h3>探测器列表</h3>
+  <div id="probe-list"></div>
+</div>
+
+<div id="info">
+  <span class="close" id="info-close">×</span>
+  <h2 id="info-name"></h2>
+  <div class="en" id="info-en"></div>
+  <div class="row"><span class="k">发射时间</span><span class="v" id="info-launch"></span></div>
+  <div class="row"><span class="k">访问目标</span><span class="v" id="info-targets"></span></div>
+  <div class="row"><span class="k">当前状态</span><span class="v" id="info-status"></span></div>
+  <div class="row"><span class="k">飞行距离</span><span class="v" id="info-distance"></span></div>
+  <div class="desc" id="info-desc"></div>
+</div>
+
+<div id="controls">
+  <div class="time-row">
+    <span class="time-label">时间</span>
+    <input type="range" id="time-slider" min="0" max="1000" value="0" />
+    <span class="time-val" id="time-val">1972-01-01</span>
+  </div>
+  <div class="btn-row">
+    <button id="btn-slow">慢</button>
+    <button id="btn-pause" class="active">暂停</button>
+    <button id="btn-play">播放</button>
+    <button id="btn-fast">快</button>
+    <button id="btn-reset">重置</button>
+  </div>
+</div>
+
+<div id="tip">左键拖拽旋转 · 滚轮缩放 · 点击探测器聚焦</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============ 行星数据（缩放版）============
+const PLANETS = [
+  { id: 'mercury', name: '水星', radius: 0.5, color: 0xa9a9a9, distance: 12, speed: 4.15, axis: 0.03 },
+  { id: 'venus',   name: '金星', radius: 0.9, color: 0xe8c07d, distance: 18, speed: 1.62, axis: 0.05 },
+  { id: 'earth',   name: '地球', radius: 1.0, color: 0x2e7dd1, distance: 26, speed: 1.00, axis: 0.41 },
+  { id: 'mars',    name: '火星', radius: 0.7, color: 0xc1440e, distance: 34, speed: 0.53, axis: 0.44 },
+  { id: 'jupiter', name: '木星', radius: 2.8, color: 0xd8a373, distance: 56, speed: 0.084, axis: 0.05 },
+  { id: 'saturn',  name: '土星', radius: 2.4, color: 0xe8d9a0, distance: 76, speed: 0.034, axis: 0.47, ring: true },
+  { id: 'uranus',  name: '天王星', radius: 1.8, color: 0x9fe0e8, distance: 92, speed: 0.012, axis: 1.71 },
+  { id: 'neptune', name: '海王星', radius: 1.7, color: 0x3a5fe8, distance: 108, speed: 0.006, axis: 0.49 }
+];
+
+// 简化：time 用归一化值 0..1，对应 1970..2030
+const TIME_START_YEAR = 1970;
+const TIME_END_YEAR = 2030;
+const TIME_RANGE = TIME_END_YEAR - TIME_START_YEAR;
+const refSpeed = 1; // 地球参考速度
+
+// 探测器航线：关键点列表（行星 id、到该行星的时刻年）
+const PROBES = [
+  {
+    id: 'pioneer10', name: '先驱者 10 号', en: 'Pioneer 10', color: 0xff8844,
+    launchYear: 1972, status: '已于 2003 年失联',
+    targets: '木星（1973）', distance: '约 12.3 亿 km 之后离开日光层',
+    desc: '1972 年发射，是首个穿越小行星带并访问木星的人类探测器。如今正向金牛座方向飞行，已远离太阳约 130 亿公里。',
+    path: [
+      { t: 1972, at: 'earth' },
+      { t: 1973.2, at: 'jupiter' },
+      { t: 1980, at: 'r=0', dist: 60 },
+      { t: 2000, at: 'r=0', dist: 90 },
+      { t: 2025, at: 'r=0', dist: 130 }
+    ]
+  },
+  {
+    id: 'pioneer11', name: '先驱者 11 号', en: 'Pioneer 11', color: 0xffaa55,
+    launchYear: 1973, status: '已于 1995 年失联',
+    targets: '木星（1974）、土星（1979）', distance: '约 90 亿 km 后失联',
+    desc: '1973 年发射，利用木星引力弹弓飞向土星，成为首个观测土星近距离影像的探测器。',
+    path: [
+      { t: 1973, at: 'earth' },
+      { t: 1974.5, at: 'jupiter' },
+      { t: 1979, at: 'saturn' },
+      { t: 1995, at: 'r=0', dist: 80 }
+    ]
+  },
+  {
+    id: 'voyager1', name: '旅行者 1 号', en: 'Voyager 1', color: 0x44ddff,
+    launchYear: 1977, status: '运行中（星际空间）',
+    targets: '木星（1979）、土星（1980）', distance: '约 240 亿 km（截至 2024）',
+    desc: '1977 年发射，目前是距地球最远的人造物。已穿越日光层进入星际空间，仍在向宇宙深空发送数据。',
+    path: [
+      { t: 1977, at: 'earth' },
+      { t: 1979, at: 'jupiter' },
+      { t: 1980, at: 'saturn' },
+      { t: 1990, at: 'r=0', dist: 80 },
+      { t: 2000, at: 'r=0', dist: 110 },
+      { t: 2025, at: 'r=0', dist: 200 }
+    ]
+  },
+  {
+    id: 'voyager2', name: '旅行者 2 号', en: 'Voyager 2', color: 0x44aaff,
+    launchYear: 1977, status: '运行中（星际空间）',
+    targets: '木星、土星、天王星、海王星', distance: '约 200 亿 km（截至 2024）',
+    desc: '人类唯一一颗先后访问木星、土星、天王星和海王星的探测器（"Grand Tour"），现已进入星际空间。',
+    path: [
+      { t: 1977, at: 'earth' },
+      { t: 1979, at: 'jupiter' },
+      { t: 1981, at: 'saturn' },
+      { t: 1986, at: 'uranus' },
+      { t: 1989, at: 'neptune' },
+      { t: 2000, at: 'r=0', dist: 120 },
+      { t: 2025, at: 'r=0', dist: 195 }
+    ]
+  },
+  {
+    id: 'cassini', name: '卡西尼号', en: 'Cassini-Huygens', color: 0xffe066,
+    launchYear: 1997, status: '已于 2017 年坠入土星',
+    targets: '土星（2004-2017）', distance: '—',
+    desc: '1997 年发射，历时 7 年飞抵土星，2017 年按计划坠入土星大气层。其搭载的惠更斯探测器实现了人类首次在外太阳系卫星（泰坦）着陆。',
+    path: [
+      { t: 1997, at: 'earth' },
+      { t: 1998, at: 'venus' },
+      { t: 1999, at: 'venus' },
+      { t: 2000, at: 'jupiter' },
+      { t: 2004, at: 'saturn' },
+      { t: 2017, at: 'saturn' }
+    ]
+  },
+  {
+    id: 'juno', name: '朱诺号', en: 'Juno', color: 0xaa66ff,
+    launchYear: 2011, status: '运行中（绕木星）',
+    targets: '木星（2016 至今）', distance: '—',
+    desc: '2011 年发射，2016 年抵达木星轨道，是首颗采用太阳能板在如此远处工作的探测器。',
+    path: [
+      { t: 2011, at: 'earth' },
+      { t: 2012, at: 'r=0', dist: 10 },
+      { t: 2013, at: 'r=0', dist: 30 },
+      { t: 2016, at: 'jupiter' },
+      { t: 2025, at: 'jupiter' }
+    ]
+  },
+  {
+    id: 'newhorizons', name: '新视野号', en: 'New Horizons', color: 0xff66aa,
+    launchYear: 2006, status: '运行中（飞向柯伊伯带）',
+    targets: '冥王星（2015）、柯伊伯带天体', distance: '—',
+    desc: '2006 年发射，是有史以来发射速度最快的人造物。2015 年飞越冥王星，揭示了人类从未见过的冰冻世界。',
+    path: [
+      { t: 2006, at: 'earth' },
+      { t: 2007, at: 'jupiter' },
+      { t: 2015, at: 'r=0', dist: 100 },
+      { t: 2020, at: 'r=0', dist: 140 },
+      { t: 2025, at: 'r=0', dist: 170 }
+    ]
+  },
+  {
+    id: 'insight', name: '洞察号', en: 'InSight', color: 0x66ff99,
+    launchYear: 2018, status: '已于 2022 年任务结束',
+    targets: '火星着陆器', distance: '—',
+    desc: '2018 年发射，2018 年 11 月在火星表面着陆。首次探测火星"火星震"（marsquake）并测量火星内部结构。',
+    path: [
+      { t: 2018, at: 'earth' },
+      { t: 2018.9, at: 'mars' },
+      { t: 2022, at: 'mars' }
+    ]
+  }
+];
+
+// ============ Three.js 初始化 ============
+const container = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000008);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 5000);
+camera.position.set(0, 60, 160);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 5;
+controls.maxDistance = 600;
+
+// ============ 星空背景 ============
+function createStars() {
+  const geo = new THREE.BufferGeometry();
+  const n = 6000;
+  const positions = new Float32Array(n * 3);
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const r = 800 + Math.random() * 1200;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    positions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i*3+2] = r * Math.cos(phi);
+    const c = 0.6 + Math.random() * 0.4;
+    if (Math.random() < 0.7) { colors[i*3]=c; colors[i*3+1]=c; colors[i*3+2]=c; }
+    else if (Math.random() < 0.5) { colors[i*3]=c; colors[i*3+1]=c*0.8; colors[i*3+2]=c*0.6; }
+    else { colors[i*3]=c*0.6; colors[i*3+1]=c*0.8; colors[i*3+2]=c; }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.PointsMaterial({ size: 1.2, vertexColors: true, transparent: true, opacity: 0.9 });
+  scene.add(new THREE.Points(geo, mat));
+}
+createStars();
+
+// ============ 太阳与光照 ============
+const sunLight = new THREE.PointLight(0xffffff, 3, 0, 0.6);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x222233, 1));
+
+function makeGlow(color, size) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  const col = new THREE.Color(color);
+  grad.addColorStop(0, `rgba(${col.r*255|0},${col.g*255|0},${col.b*255|0},1)`);
+  grad.addColorStop(0.4, `rgba(${col.r*255|0},${col.g*255|0},${col.b*255|0},0.4)`);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,128,128);
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  sprite.scale.set(size, size, 1);
+  return sprite;
+}
+
+const sun = new THREE.Mesh(
+  new THREE.SphereGeometry(4, 48, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffcc33 })
+);
+scene.add(sun);
+scene.add(makeGlow(0xffaa00, 24));
+scene.add(makeGlow(0xffeeaa, 40));
+
+// ============ 行星 ============
+const planetMap = new Map();
+function makeOrbit(r, color) {
+  const points = [];
+  for (let i = 0; i <= 128; i++) {
+    const a = (i / 128) * Math.PI * 2;
+    points.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+  }
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.4 }));
+}
+function addPlanet(p) {
+  const pivot = new THREE.Object3D();
+  scene.add(pivot);
+  const group = new THREE.Object3D();
+  group.position.x = p.distance;
+  pivot.add(group);
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(p.radius, 32, 32),
+    new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.8, metalness: 0.1 })
+  );
+  mesh.userData = { id: p.id, isPlanet: true, name: p.name };
+  mesh.rotation.z = p.axis || 0;
+  group.add(mesh);
+  if (p.ring) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(p.radius * 1.4, p.radius * 2.1, 64),
+      new THREE.MeshBasicMaterial({ color: 0xd8c890, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+    );
+    ring.rotation.x = Math.PI / 2 - 0.3;
+    group.add(ring);
+  }
+  scene.add(makeOrbit(p.distance, p.color));
+  planetMap.set(p.id, { data: p, pivot, group, mesh, angle: Math.random() * Math.PI * 2 });
+}
+PLANETS.forEach(addPlanet);
+
+// 太阳
+planetMap.set('sun', { data: { id: 'sun', name: '太阳' }, mesh: sun, group: sun, pivot: new THREE.Object3D() });
+
+// ============ 探测器：航线 Line ============
+const probeGroup = new THREE.Group();
+scene.add(probeGroup);
+
+function probePosition(probe, year) {
+  // 在 path 中找出已知的两个相邻点进行插值
+  const path = probe.path;
+  if (year <= path[0].t) {
+    return getKeyPos(path[0], probe);
+  }
+  if (year >= path[path.length - 1].t) {
+    return getKeyPos(path[path.length - 1], probe);
+  }
+  for (let i = 0; i < path.length - 1; i++) {
+    if (year >= path[i].t && year <= path[i+1].t) {
+      const a = path[i], b = path[i+1];
+      const t = (year - a.t) / (b.t - a.t);
+      const pa = getKeyPos(a, probe);
+      const pb = getKeyPos(b, probe);
+      return new THREE.Vector3().lerpVectors(pa, pb, t);
+    }
+  }
+  return new THREE.Vector3();
+}
+function getKeyPos(key, probe) {
+  if (key.at === 'r=0') {
+    // 给定一个距离和方向（按发射点为基准方向）
+    const dir = key.dir ?? getLaunchDirection(probe);
+    return new THREE.Vector3(Math.cos(dir) * key.dist, 0, Math.sin(dir) * key.dist);
+  }
+  const p = planetMap.get(key.at);
+  if (!p) return new THREE.Vector3();
+  return p.mesh.getWorldPosition(new THREE.Vector3());
+}
+function getLaunchDirection(probe) {
+  // 简化：每个探测器的飞行方向固定
+  const map = {
+    pioneer10: Math.PI * 0.3,
+    pioneer11: Math.PI * 0.4,
+    voyager1: Math.PI * 0.35,
+    voyager2: Math.PI * 0.55,
+    cassini: Math.PI * 0.45,
+    juno: Math.PI * 0.5,
+    newhorizons: Math.PI * 0.32,
+    insight: Math.PI * 0.48
+  };
+  return map[probe.id] ?? 0;
+}
+
+// 创建探测器：完整轨迹 line + 当前位置 mesh + 节点
+const probeEntries = new Map();
+PROBES.forEach(p => {
+  // 完整轨迹（细线）
+  const fullPts = [];
+  for (let i = 0; i <= 200; i++) {
+    const y = p.path[0].t + (p.path[p.path.length-1].t - p.path[0].t) * (i/200);
+    fullPts.push(probePosition(p, y));
+  }
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(fullPts);
+  const lineMat = new THREE.LineBasicMaterial({ color: p.color, transparent: true, opacity: 0.18 });
+  const line = new THREE.Line(lineGeo, lineMat);
+  probeGroup.add(line);
+
+  // 已飞过的轨迹
+  const traveledGeo = new THREE.BufferGeometry();
+  const traveledMat = new THREE.LineBasicMaterial({ color: p.color, transparent: true, opacity: 0.95 });
+  const traveledLine = new THREE.Line(traveledGeo, traveledMat);
+  probeGroup.add(traveledLine);
+
+  // 当前位置
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.45, 16, 16),
+    new THREE.MeshBasicMaterial({ color: p.color })
+  );
+  mesh.userData = { id: p.id, isProbe: true, probe: p };
+  probeGroup.add(mesh);
+
+  // glow
+  const glow = makeGlow(p.color, 3);
+  probeGroup.add(glow);
+
+  probeEntries.set(p.id, { data: p, mesh, line, traveledLine, traveledGeo, glow });
+});
+
+// ============ 侧边栏列表 ============
+const probeList = document.getElementById('probe-list');
+PROBES.forEach(p => {
+  const div = document.createElement('div');
+  div.className = 'item';
+  div.innerHTML = `<span class="swatch" style="background:#${p.color.toString(16).padStart(6,'0')};color:#${p.color.toString(16).padStart(6,'0')}"></span>${p.name}`;
+  div.dataset.id = p.id;
+  div.addEventListener('click', () => focusProbe(p.id));
+  probeList.appendChild(div);
+});
+document.querySelectorAll('#sidebar .item').forEach(el => el.classList);
+
+// ============ 信息面板 ============
+const infoEl = document.getElementById('info');
+function showProbeInfo(p) {
+  document.getElementById('info-name').textContent = p.name;
+  document.getElementById('info-en').textContent = p.en;
+  document.getElementById('info-launch').textContent = p.launchYear + ' 年';
+  document.getElementById('info-targets').textContent = p.targets;
+  document.getElementById('info-status').textContent = p.status;
+  document.getElementById('info-distance').textContent = p.distance;
+  document.getElementById('info-desc').textContent = p.desc;
+  infoEl.classList.add('show');
+}
+document.getElementById('info-close').addEventListener('click', () => infoEl.classList.remove('show'));
+
+let focusTarget = null;
+let camFromPos = new THREE.Vector3(), camToPos = new THREE.Vector3();
+let ctrlFromTarget = new THREE.Vector3(), ctrlToTarget = new THREE.Vector3();
+let cameraAnimating = false, animStart = 0;
+const animDuration = 1.2;
+
+function focusProbe(id) {
+  const e = probeEntries.get(id);
+  if (!e) return;
+  focusTarget = id;
+  showProbeInfo(e.data);
+  document.querySelectorAll('#sidebar .item').forEach(el => el.classList.toggle('active', el.dataset.id === id));
+  const wp = e.mesh.getWorldPosition(new THREE.Vector3());
+  camFromPos.copy(camera.position);
+  ctrlFromTarget.copy(controls.target);
+  camToPos.set(wp.x + 8, wp.y + 5, wp.z + 8);
+  ctrlToTarget.copy(wp);
+  animStart = performance.now();
+  cameraAnimating = true;
+}
+
+// ============ 点击聚焦 ============
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let mouseDownPos = null;
+renderer.domElement.addEventListener('mousedown', (e) => { mouseDownPos = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('mouseup', (e) => {
+  if (!mouseDownPos) return;
+  const dx = e.clientX - mouseDownPos.x, dy = e.clientY - mouseDownPos.y;
+  if (dx*dx + dy*dy > 25) { mouseDownPos = null; return; }
+  mouseDownPos = null;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const targets = [sun, ...probeEntries.values().map(e => e.mesh), ...planetMap.values().map(p => p.mesh)];
+  const hits = raycaster.intersectObjects(targets, false);
+  if (hits.length > 0) {
+    const ud = hits[0].object.userData;
+    if (ud.isProbe) focusProbe(ud.id);
+    else if (ud.isPlanet) {
+      // 行星信息简短提示
+      const p = planetMap.get(ud.id).data;
+      document.getElementById('info-name').textContent = p.name;
+      document.getElementById('info-en').textContent = ud.id;
+      document.getElementById('info-launch').textContent = '—';
+      document.getElementById('info-targets').textContent = '太阳系行星';
+      document.getElementById('info-status').textContent = '—';
+      document.getElementById('info-distance').textContent = '—';
+      document.getElementById('info-desc').textContent = `${p.name}，太阳系八大行星之一。`;
+      infoEl.classList.add('show');
+    }
+  }
+});
+
+// ============ 时间控制 ============
+let currentYear = 1977;
+let playing = false;
+let speed = 1; // 1 = 1秒真实=1天模拟
+const slider = document.getElementById('time-slider');
+const timeVal = document.getElementById('time-val');
+function updateSlider() { slider.value = ((currentYear - TIME_START_YEAR) / TIME_RANGE) * 1000; timeVal.textContent = currentYear.toFixed(1); }
+slider.addEventListener('input', () => {
+  currentYear = TIME_START_YEAR + (slider.value / 1000) * TIME_RANGE;
+  updateSlider();
+});
+
+document.getElementById('btn-play').addEventListener('click', () => { playing = true; setActive('btn-play'); });
+document.getElementById('btn-pause').addEventListener('click', () => { playing = false; setActive('btn-pause'); });
+document.getElementById('btn-reset').addEventListener('click', () => { currentYear = 1977; updateSlider(); });
+document.getElementById('btn-slow').addEventListener('click', () => { speed = Math.max(0.2, speed / 2); });
+document.getElementById('btn-fast').addEventListener('click', () => { speed = Math.min(2000, speed * 3); });
+function setActive(id) {
+  ['btn-play','btn-pause'].forEach(b => document.getElementById(b).classList.toggle('active', b === id));
+}
+updateSlider();
+
+// ============ 动画循环 ============
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+
+  // 时间推进
+  if (playing) {
+    currentYear += dt * speed * 30; // 默认 30 天/秒
+    if (currentYear > TIME_END_YEAR) { currentYear = TIME_END_YEAR; playing = false; setActive('btn-pause'); }
+    updateSlider();
+  }
+
+  // 行星自转与公转
+  planetMap.forEach((e, id) => {
+    if (id === 'sun') return;
+    e.angle += e.data.speed * dt * 0.5;
+    e.pivot.rotation.y = e.angle;
+    e.mesh.rotation.y += dt * 2;
+  });
+
+  // 更新探测器位置与已飞过轨迹
+  probeEntries.forEach(e => {
+    const pos = probePosition(e.data, currentYear);
+    e.mesh.position.copy(pos);
+    e.glow.position.copy(pos);
+    e.mesh.visible = currentYear >= e.data.launchYear;
+    e.glow.visible = e.mesh.visible;
+
+    // 已飞过的轨迹：从发射年到当前年
+    if (e.mesh.visible) {
+      const pts = [];
+      const startY = e.data.launchYear;
+      for (let i = 0; i <= 60; i++) {
+        const y = startY + (currentYear - startY) * (i / 60);
+        if (y > currentYear) break;
+        pts.push(probePosition(e.data, y));
+      }
+      e.traveledGeo.setFromPoints(pts);
+      e.traveledGeo.attributes.position.needsUpdate = true;
+    }
+  });
+
+  // 相机动画
+  if (cameraAnimating) {
+    const t = Math.min(1, (performance.now() - animStart) / (animDuration * 1000));
+    const k = t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
+    camera.position.lerpVectors(camFromPos, camToPos, k);
+    controls.target.lerpVectors(ctrlFromTarget, ctrlToTarget, k);
+    if (t >= 1) cameraAnimating = false;
+  } else if (focusTarget) {
+    const e = probeEntries.get(focusTarget);
+    if (e) {
+      const wp = e.mesh.getWorldPosition(new THREE.Vector3());
+      controls.target.lerp(wp, 0.1);
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

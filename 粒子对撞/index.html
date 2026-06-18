@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>粒子对撞轨迹可视化</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "PingFang SC", "Microsoft YaHei", Arial, sans-serif; color: #fff; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #title {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 20px; font-weight: 600; letter-spacing: 2px;
+    text-shadow: 0 0 12px rgba(120,200,255,0.8);
+    pointer-events: none; z-index: 10;
+  }
+
+  #sidebar {
+    position: fixed; top: 60px; left: 16px; width: 210px;
+    max-height: calc(100vh - 220px); overflow-y: auto;
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 10px; z-index: 10;
+  }
+  #sidebar h3 { font-size: 13px; color: #9fd0ff; margin-bottom: 8px; }
+  #sidebar .item {
+    font-size: 13px; padding: 7px 9px; margin: 2px 0; cursor: pointer;
+    border-radius: 6px; transition: background 0.2s;
+  }
+  #sidebar .item:hover { background: rgba(120,180,255,0.2); }
+  #sidebar .item.active { background: rgba(80,160,255,0.35); }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 6px currentColor; }
+
+  #info {
+    position: fixed; top: 60px; right: 16px; width: 280px;
+    background: rgba(10,20,40,0.6); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 16px; z-index: 11; transform: translateX(120%);
+    transition: transform 0.4s ease;
+  }
+  #info.show { transform: translateX(0); }
+  #info h2 { font-size: 18px; color: #ffe08a; margin-bottom: 4px; }
+  #info .en { font-size: 12px; color: #9fb4d8; margin-bottom: 10px; }
+  #info .row { display: flex; justify-content: space-between; font-size: 13px; margin: 6px 0; }
+  #info .row .k { color: #9fb4d8; }
+  #info .row .v { color: #e6f0ff; text-align: right; max-width: 60%; }
+  #info .desc { font-size: 12px; color: #c8d6f0; margin-top: 10px; line-height: 1.6; }
+  #info .close { position: absolute; top: 8px; right: 12px; cursor: pointer; color: #9fb4d8; font-size: 16px; }
+  #info .close:hover { color: #fff; }
+
+  /* 右侧事件说明面板（默认显示） */
+  #event-panel {
+    position: fixed; top: 60px; right: 16px; width: 300px;
+    max-height: calc(100vh - 200px); overflow-y: auto;
+    background: rgba(10,20,40,0.6); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 16px 16px 14px 16px; z-index: 10;
+    transition: transform 0.4s ease;
+  }
+  #event-panel.hide { transform: translateX(120%); }
+  #event-panel h2 { font-size: 17px; color: #ffe08a; margin-bottom: 2px; padding-right: 16px; }
+  #event-panel .ev-sub { font-size: 11px; color: #9fb4d8; margin-bottom: 12px; font-family: monospace; }
+  #event-panel .ev-section { margin-bottom: 10px; }
+  #event-panel .ev-section h4 { font-size: 12px; color: #9fd0ff; margin-bottom: 4px; font-weight: 600; letter-spacing: 1px; }
+  #event-panel .ev-section p { font-size: 12px; color: #d8e4f5; line-height: 1.65; }
+  #event-panel .close { position: absolute; top: 8px; right: 12px; cursor: pointer; color: #9fb4d8; font-size: 16px; }
+  #event-panel .close:hover { color: #fff; }
+  #event-panel::-webkit-scrollbar { width: 6px; }
+  #event-panel::-webkit-scrollbar-thumb { background: rgba(120,180,255,0.3); border-radius: 3px; }
+
+  #controls {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center;
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 30px;
+    padding: 8px 16px; z-index: 10;
+  }
+  #controls button {
+    background: rgba(80,160,255,0.2); color: #e6f0ff; border: 1px solid rgba(120,180,255,0.4);
+    border-radius: 20px; padding: 6px 14px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s;
+  }
+  #controls button:hover { background: rgba(80,160,255,0.45); }
+  #controls button.active { background: rgba(80,160,255,0.55); }
+
+  #status {
+    position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #9fb4d8; z-index: 10; pointer-events: none;
+  }
+  #tip {
+    position: fixed; bottom: 95px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #7fa8d8; z-index: 10; pointer-events: none;
+  }
+
+  #sidebar::-webkit-scrollbar { width: 6px; }
+  #sidebar::-webkit-scrollbar-thumb { background: rgba(120,180,255,0.3); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="title">粒子对撞轨迹可视化</div>
+
+<div id="sidebar">
+  <h3>事件类型</h3>
+  <div class="item" data-id="higgs">希格斯粒子事件</div>
+  <div class="item" data-id="top">顶夸克事件</div>
+  <div class="item" data-id="qcd">多喷注事件</div>
+  <h3 style="margin-top:10px">视角</h3>
+  <div class="item" data-view="global">全局视角</div>
+  <div class="item" data-view="collide">碰撞点视角</div>
+  <div class="item" data-view="beam">束流视角</div>
+  <h3 style="margin-top:10px">粒子</h3>
+  <div id="legend"></div>
+</div>
+
+<div id="event-panel">
+  <span class="close" id="event-close">×</span>
+  <h2 id="ev-title">希格斯粒子事件</h2>
+  <div class="ev-sub" id="ev-sub">H → 4μ · 13 TeV</div>
+  <div class="ev-section">
+    <h4>现象</h4>
+    <p id="ev-phenomenon"></p>
+  </div>
+  <div class="ev-section">
+    <h4>原理</h4>
+    <p id="ev-principle"></p>
+  </div>
+  <div class="ev-section">
+    <h4>末态粒子</h4>
+    <p id="ev-particles"></p>
+  </div>
+  <div class="ev-section">
+    <h4>发现意义</h4>
+    <p id="ev-significance"></p>
+  </div>
+</div>
+
+<div id="info">
+  <span class="close" id="info-close">×</span>
+  <h2 id="info-name"></h2>
+  <div class="en" id="info-en"></div>
+  <div class="row"><span class="k">类型</span><span class="v" id="info-type"></span></div>
+  <div class="row"><span class="k">能量</span><span class="v" id="info-energy"></span></div>
+  <div class="row"><span class="k">动量方向</span><span class="v" id="info-momentum"></span></div>
+  <div class="row"><span class="k">轨迹长度</span><span class="v" id="info-length"></span></div>
+  <div class="desc" id="info-desc"></div>
+</div>
+
+<div id="controls">
+  <button id="btn-slow">慢速</button>
+  <button id="btn-pause" class="active">暂停</button>
+  <button id="btn-play">播放</button>
+  <button id="btn-replay">重放</button>
+</div>
+
+<div id="status">当前事件：<span id="event-name">希格斯粒子事件</span> · 能量 13 TeV</div>
+<div id="tip">左键拖拽旋转 · 滚轮缩放 · 点击轨迹查看粒子</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// 全局错误显示到状态栏
+window.addEventListener('error', (e) => {
+  const st = document.getElementById('status');
+  if (st) st.innerHTML = `<span style="color:#ff8888">错误: ${e.message} (line ${e.lineno})</span>`;
+});
+
+// ============ 粒子类型 ============
+const PARTICLES = {
+  electron: { name: '电子', en: 'Electron', type: '轻子', color: 0x44ddff, desc: '带 -1 电荷的轻子，质量 0.511 MeV。' },
+  muon:     { name: 'μ子', en: 'Muon', type: '轻子', color: 0xff66aa, desc: '电子的"表哥"，质量约 105.7 MeV。' },
+  photon:   { name: '光子', en: 'Photon', type: '玻色子', color: 0xffdd66, desc: '电磁力的传递粒子，无静质量。' },
+  pion:     { name: 'π 介子', en: 'Pion', type: '介子', color: 0x88ff88, desc: '最轻的强子之一，质量约 140 MeV。' },
+  proton:   { name: '质子', en: 'Proton', type: '重子', color: 0xff8844, desc: '稳定的带正电重子，质量约 938 MeV。' },
+  jet:      { name: '喷注', en: 'Jet', type: '强子喷注', color: 0xaa66ff, desc: '由夸克或胶子强子化产生的粒子束流。' },
+  higgs:    { name: '希格斯粒子', en: 'Higgs Boson', type: '玻色子', color: 0xffe066, desc: '赋予其他粒子质量的标量玻色子，2012 年在 LHC 首次观测到。' }
+};
+
+// ============ 事件配置 ============
+const EVENTS = {
+  higgs: { name: '希格斯粒子事件', energy: '13 TeV', count: 12,
+    sub: 'H → 4μ · 13 TeV',
+    phenomenon: '在碰撞点附近，4 条红粉色（μ 子）轨迹呈"两两配对"地从同一点向相反方向散开，同时伴随若干黄色光子轨迹从该点向四面散射。整体像一朵从爆炸点绽放的四瓣花。',
+    principle: '两个质子以极高能量对撞，胶子之间的相互作用在极短时间内（10⁻²⁵ 秒）通过希格斯机制产生一个希格斯玻色子。它极不稳定，会立刻衰变为 4 个 μ 子（"金色通道"）。这种四轻子末态背景噪声小，是实验上最清晰的希格斯信号。',
+    particles: '4 个 μ 子（红粉色） + 6 个伴随光子（黄色）',
+    significance: '2012 年 ATLAS 与 CMS 同时观测到这一衰变模式，以 5σ 置信度确认了希格斯玻色子的存在，验证了赋予粒子质量的希格斯机制，完成了粒子物理标准模型的关键拼图。彼埃尔·希格斯与弗朗索瓦·恩格勒特因此获 2013 年诺贝尔物理学奖。',
+    generate: () => {
+      // 4 μ 子 + 一些伴随粒子
+      const tracks = [];
+      const dirs = [
+        { phi: 0.3, theta: 0.5 }, { phi: 0.3, theta: -0.4 },
+        { phi: -0.8, theta: 0.6 }, { phi: -0.8, theta: -0.5 }
+      ];
+      dirs.forEach(d => tracks.push(makeParticleTrack('muon', d.phi, d.theta, 30)));
+      // 散开的中性粒子
+      for (let i = 0; i < 6; i++) {
+        const phi = (i / 6) * Math.PI * 2;
+        tracks.push(makeParticleTrack('photon', phi, 0.3, 18));
+      }
+      return tracks;
+    }
+  },
+  top: { name: '顶夸克事件', energy: '13 TeV', count: 18,
+    sub: 'tt̄ → bW⁺b̄W⁻ · 13 TeV',
+    phenomenon: '4 束紫色喷注呈"两两配对"从碰撞点向相反方向喷射，每束由 5 条密集粒子组成；另有一条红粉色（μ 子）和一条青蓝色（电子）长轨迹几乎径直穿过整个探测器。',
+    principle: '质子-质子对撞产生顶夸克-反顶夸克对（tt̄），这是已知最重的基本粒子（≈173 GeV）。每个顶夸克几乎 100% 衰变为一个 b 夸克和一个 W 玻色子：b 夸克强子化为喷注（紫色），W 玻色子再衰变为 μ 子+中微子（红粉色）、电子+中微子（青蓝色）。中微子不与探测器物质作用，因此"失踪"。',
+    particles: '4 个 b 喷注（紫色，各含 5 粒子） + 1 μ 子（红粉色） + 1 电子（青蓝色）',
+    significance: '顶夸克是唯一质量接近希格斯尺度、电弱对称性破缺直接耦合的夸克，精确测量其质量、质量和自旋能检验标准模型并为新物理搜索提供锚点。本事件呈"双轻子"末态：两个轻子、缺失横向能量和多个喷注，是 LHC 顶夸克物理研究的核心通道。',
+    generate: () => {
+      const tracks = [];
+      // 4 个 b 喷注 + 2 个轻子 + 中微子（不可见）
+      const j1 = makeJetTrack('jet', 0.5, 0.6, 0.6, 25);
+      const j2 = makeJetTrack('jet', -0.5, 0.5, -0.5, 22);
+      const j3 = makeJetTrack('jet', 0.2, -0.4, 0.3, 24);
+      const j4 = makeJetTrack('jet', -0.3, -0.5, -0.4, 26);
+      const l1 = makeParticleTrack('muon', 0.0, 0.0, 0.4, 28);
+      const l2 = makeParticleTrack('electron', -0.1, 0.0, 0.0, 30);
+      [j1,j2,j3,j4].forEach(t => t.forEach(p => tracks.push(p)));
+      tracks.push(l1, l2);
+      return tracks;
+    }
+  },
+  qcd: { name: '多喷注事件', energy: '13 TeV', count: 24,
+    sub: 'pp → 2→n jets · 13 TeV',
+    phenomenon: '6 簇绿色（π 介子）轨迹呈放射状从碰撞点散开，每簇由 3-5 条紧密粒子组成，形成一朵由多条"粒子束"组成的烟花状结构。',
+    principle: '两个质子中的夸克或胶子在强相互作用（量子色动力学 QCD）下直接散射，产生高能出射夸克或胶子。这些"裸"夸克/胶子不能单独存在，会立刻通过强子化过程生成大量强子（主要是 π 介子、K 介子、质子等）形成准直的喷注。多喷注事件是 LHC 上发生概率最高的事件类型，也是新物理（如新粒子衰变到喷注）的重要背景。',
+    particles: '约 6 簇 π 介子喷注（绿色，每簇 3-5 粒子），共约 24 条轨迹',
+    significance: 'QCD 喷注是检验强相互作用理论、测量 αₛ 耦合常数、约束部分子分布函数（PDE）的"实验室"。许多新物理模型（如额外维度、复合夸克、新规范玻色子）都会衰变到喷注末态，因此精确理解 QCD 背景是发现新物理的先决条件。',
+    generate: () => {
+      const tracks = [];
+      for (let i = 0; i < 6; i++) {
+        const phi = (i / 6) * Math.PI * 2 + Math.random() * 0.3;
+        const theta = (Math.random() - 0.5) * 0.8;
+        const cluster = [];
+        const count = 3 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < count; k++) {
+          cluster.push(makeParticleTrack('pion', phi + (Math.random()-0.5)*0.3, theta + (Math.random()-0.5)*0.3, 18 + Math.random()*10));
+        }
+        cluster.forEach(t => tracks.push(t));
+      }
+      return tracks;
+    }
+  }
+};
+
+function makeParticleTrack(type, phi, theta, length) {
+  // 螺旋型：沿径向方向 + 磁场中的弯曲
+  const dir = new THREE.Vector3(
+    Math.sin(theta) * Math.cos(phi),
+    Math.cos(theta),
+    Math.sin(theta) * Math.sin(phi)
+  ).normalize();
+  // 弯曲：在 XZ 平面内加一个垂直分量，让轨迹呈弧形
+  const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+  const curvature = (Math.random() < 0.5 ? 1 : -1) * (0.3 + Math.random() * 0.4);
+  const pts = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const linear = dir.clone().multiplyScalar(length * t);
+    const arc = perp.clone().multiplyScalar(Math.sin(t * Math.PI) * length * curvature * 0.3);
+    pts.push(linear.add(arc));
+  }
+  return { type, points: pts, color: PARTICLES[type].color, energy: (50 + Math.random()*200).toFixed(0) + ' GeV' };
+}
+function makeJetTrack(type, phi, theta, _, length) {
+  // 喷注 = 多个紧密粒子
+  const tracks = [];
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    tracks.push(makeParticleTrack(type, phi + (Math.random()-0.5)*0.4, theta + (Math.random()-0.5)*0.4, length + Math.random()*8));
+  }
+  return tracks;
+}
+
+// ============ Three.js 初始化 ============
+const container = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000005);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 5000);
+camera.position.set(0, 80, 180);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 5;
+controls.maxDistance = 600;
+
+// ============ 星空 ============
+function createStars() {
+  const geo = new THREE.BufferGeometry();
+  const n = 4000;
+  const positions = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const r = 800 + Math.random() * 1000;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    positions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+    positions[i*3+2] = r * Math.cos(phi);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1, color: 0xffffff, transparent: true, opacity: 0.8 })));
+}
+createStars();
+
+// ============ 加速器管道（环形）============
+const ringRadius = 50;
+const tubeRadius = 4;
+const tube = new THREE.Mesh(
+  new THREE.TorusGeometry(ringRadius, tubeRadius, 32, 128),
+  new THREE.MeshBasicMaterial({ color: 0x224466, transparent: true, opacity: 0.35, side: THREE.DoubleSide, wireframe: true })
+);
+tube.rotation.x = Math.PI / 2;
+scene.add(tube);
+
+// 实心管道（更暗）
+const solidTube = new THREE.Mesh(
+  new THREE.TorusGeometry(ringRadius, tubeRadius * 0.95, 16, 128),
+  new THREE.MeshBasicMaterial({ color: 0x113355, transparent: true, opacity: 0.2 })
+);
+solidTube.rotation.x = Math.PI / 2;
+scene.add(solidTube);
+
+// 碰撞点指示（中心轴 + 高亮圆盘）
+const collisionGroup = new THREE.Group();
+scene.add(collisionGroup);
+const disc = new THREE.Mesh(
+  new THREE.CircleGeometry(6, 32),
+  new THREE.MeshBasicMaterial({ color: 0xffaa44, transparent: true, opacity: 0.3, side: THREE.DoubleSide })
+);
+disc.rotation.y = Math.PI / 2;
+collisionGroup.add(disc);
+
+// 碰撞点光晕
+const glowCanvas = document.createElement('canvas');
+glowCanvas.width = glowCanvas.height = 128;
+{
+  const ctx = glowCanvas.getContext('2d');
+  const grad = ctx.createRadialGradient(64,64,0,64,64,64);
+  grad.addColorStop(0, 'rgba(255,220,120,1)');
+  grad.addColorStop(0.4, 'rgba(255,160,60,0.4)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,128,128);
+}
+const glowTex = new THREE.CanvasTexture(glowCanvas);
+const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+glowSprite.scale.set(30, 30, 1);
+collisionGroup.add(glowSprite);
+
+// ============ 束流粒子（两束相向）============
+const beamGroup = new THREE.Group();
+scene.add(beamGroup);
+
+function createBeam(color) {
+  const count = 200;
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const phases = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    phases[i] = Math.random() * Math.PI * 2;
+    positions[i*3] = 0; positions[i*3+1] = 0; positions[i*3+2] = 0;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color, size: 1.2, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pts = new THREE.Points(geo, mat);
+  pts.userData = { count, phases, dir: color === 0xff5544 ? 1 : -1 };
+  beamGroup.add(pts);
+  return pts;
+}
+const beamA = createBeam(0xff5544);
+const beamB = createBeam(0x55aaff);
+
+// ============ 轨迹管理 ============
+let currentEvent = 'higgs';
+let tracks = [];
+let trackMeshes = [];
+let trackGroup = new THREE.Group();
+scene.add(trackGroup);
+
+let eventStartTime = 0;
+const eventDuration = 5; // 秒
+let trackProgress = 0; // 0..1
+let playing = false;
+let speed = 1;
+
+function clearEvent() {
+  while (trackGroup.children.length) {
+    const c = trackGroup.children.pop();
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) c.material.dispose();
+  }
+  trackMeshes = [];
+}
+
+function buildEvent(eventId) {
+  clearEvent();
+  const ev = EVENTS[eventId];
+  tracks = ev.generate();
+  tracks.forEach((t, idx) => {
+    const geo = new THREE.BufferGeometry().setFromPoints(t.points);
+    const mat = new THREE.LineBasicMaterial({ color: t.color, transparent: true, opacity: 0 });
+    const line = new THREE.Line(geo, mat);
+    line.userData = { trackIndex: idx, track: t };
+    trackGroup.add(line);
+    trackMeshes.push({ line, track: t });
+  });
+  document.getElementById('event-name').textContent = ev.name;
+  document.getElementById('status').innerHTML = `当前事件：<span id="event-name">${ev.name}</span> · 能量 ${ev.energy} · 粒子数 ${tracks.length}`;
+  // 更新右侧事件说明面板
+  document.getElementById('ev-title').textContent = ev.name;
+  document.getElementById('ev-sub').textContent = ev.sub;
+  document.getElementById('ev-phenomenon').textContent = ev.phenomenon;
+  document.getElementById('ev-principle').textContent = ev.principle;
+  document.getElementById('ev-particles').textContent = ev.particles;
+  document.getElementById('ev-significance').textContent = ev.significance;
+  document.getElementById('event-panel').classList.remove('hide');
+  eventStartTime = performance.now();
+}
+
+function updateEventProgress(t) {
+  trackProgress = Math.min(1, t);
+  trackMeshes.forEach((m, i) => {
+    // 渐入
+    const offset = i * 0.02;
+    const localT = Math.max(0, Math.min(1, (trackProgress - offset) * 1.2));
+    m.line.material.opacity = localT * 0.9;
+    // 只渲染前 localT 段
+    if (localT < 1) {
+      const full = m.track.points;
+      const partial = full.slice(0, Math.max(2, Math.floor(full.length * localT)));
+      m.line.geometry.setFromPoints(partial);
+      m.line.geometry.attributes.position.needsUpdate = true;
+    } else {
+      m.line.geometry.setFromPoints(m.track.points);
+    }
+  });
+}
+
+// ============ 图例 ============
+const legendEl = document.getElementById('legend');
+Object.entries(PARTICLES).forEach(([key, p]) => {
+  const div = document.createElement('div');
+  div.className = 'item';
+  div.innerHTML = `<span class="swatch" style="background:#${p.color.toString(16).padStart(6,'0')};color:#${p.color.toString(16).padStart(6,'0')}"></span>${p.name}`;
+  legendEl.appendChild(div);
+});
+
+// ============ 信息面板 ============
+const infoEl = document.getElementById('info');
+function showParticleInfo(t) {
+  const p = PARTICLES[t.type];
+  document.getElementById('info-name').textContent = p.name;
+  document.getElementById('info-en').textContent = p.en;
+  document.getElementById('info-type').textContent = p.type;
+  document.getElementById('info-energy').textContent = t.energy;
+  // 动量方向：取首尾向量
+  const a = t.points[0], b = t.points[t.points.length-1];
+  const dir = b.clone().sub(a).normalize();
+  document.getElementById('info-momentum').textContent = `(${(dir.x).toFixed(2)}, ${(dir.y).toFixed(2)}, ${(dir.z).toFixed(2)})`;
+  let len = 0;
+  for (let i = 1; i < t.points.length; i++) len += t.points[i].distanceTo(t.points[i-1]);
+  document.getElementById('info-length').textContent = len.toFixed(1) + ' 单位';
+  document.getElementById('info-desc').textContent = p.desc;
+  infoEl.classList.add('show');
+  // 隐藏事件总览面板，让粒子详情独占右侧
+  document.getElementById('event-panel').classList.add('hide');
+}
+document.getElementById('info-close').addEventListener('click', () => {
+  infoEl.classList.remove('show');
+  document.getElementById('event-panel').classList.remove('hide');
+});
+document.getElementById('event-close').addEventListener('click', () => {
+  document.getElementById('event-panel').classList.add('hide');
+});
+
+// ============ 事件与视角切换 ============
+document.querySelectorAll('#sidebar .item[data-id]').forEach(el => {
+  el.addEventListener('click', () => {
+    const id = el.dataset.id;
+    currentEvent = id;
+    document.querySelectorAll('#sidebar .item[data-id]').forEach(e => e.classList.toggle('active', e === el));
+    buildEvent(id);
+    playing = true; setActive('btn-play');
+  });
+});
+document.querySelectorAll('#sidebar .item[data-view]').forEach(el => {
+  el.addEventListener('click', () => {
+    const v = el.dataset.view;
+    document.querySelectorAll('#sidebar .item[data-view]').forEach(e => e.classList.toggle('active', e === el));
+    if (v === 'global') setCamAnim(new THREE.Vector3(0, 80, 180), new THREE.Vector3(0, 0, 0));
+    else if (v === 'collide') setCamAnim(new THREE.Vector3(20, 6, 0), new THREE.Vector3(0, 0, 0));
+    else if (v === 'beam') setCamAnim(new THREE.Vector3(0, 6, ringRadius + 8), new THREE.Vector3(0, 0, 0));
+  });
+});
+
+let camFromPos = new THREE.Vector3(), camToPos = new THREE.Vector3();
+let ctrlFromTarget = new THREE.Vector3(), ctrlToTarget = new THREE.Vector3();
+let cameraAnimating = false, animStart = 0;
+function setCamAnim(toPos, toTarget) {
+  camFromPos.copy(camera.position);
+  ctrlFromTarget.copy(controls.target);
+  camToPos.copy(toPos);
+  ctrlToTarget.copy(toTarget);
+  animStart = performance.now();
+  cameraAnimating = true;
+}
+
+// ============ 点击轨迹 ============
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let mouseDownPos = null;
+renderer.domElement.addEventListener('mousedown', (e) => { mouseDownPos = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('mouseup', (e) => {
+  if (!mouseDownPos) return;
+  const dx = e.clientX - mouseDownPos.x, dy = e.clientY - mouseDownPos.y;
+  if (dx*dx + dy*dy > 25) { mouseDownPos = null; return; }
+  mouseDownPos = null;
+  mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  // 检测每条线的最近点
+  let best = null, bestDist = 0.5;
+  trackMeshes.forEach(m => {
+    m.line.geometry.computeBoundingSphere?.();
+    const hits = raycaster.intersectObject(m.line, false);
+    if (hits.length > 0 && hits[0].distance < bestDist) {
+      bestDist = hits[0].distance;
+      best = m.track;
+    }
+  });
+  if (best) showParticleInfo(best);
+});
+
+// ============ 控制 ============
+const btnPause = document.getElementById('btn-pause');
+const btnPlay = document.getElementById('btn-play');
+function setActive(id) {
+  ['btn-play','btn-pause'].forEach(b => document.getElementById(b).classList.toggle('active', b === id));
+}
+btnPlay.addEventListener('click', () => { playing = true; setActive('btn-play'); });
+btnPause.addEventListener('click', () => { playing = false; setActive('btn-pause'); });
+document.getElementById('btn-replay').addEventListener('click', () => { eventStartTime = performance.now(); playing = true; setActive('btn-play'); });
+document.getElementById('btn-slow').addEventListener('click', () => { speed = Math.max(0.2, speed / 2); });
+
+// 默认事件
+buildEvent('higgs');
+document.querySelector('#sidebar .item[data-id="higgs"]').classList.add('active');
+
+// ============ 动画循环 ============
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const t = clock.getElapsedTime();
+
+  // 束流粒子位置（沿环飞行）
+  [beamA, beamB].forEach(beam => {
+    const u = beam.userData;
+    const pos = beam.geometry.attributes.position;
+    for (let i = 0; i < u.count; i++) {
+      const a = (u.phases[i] + t * 0.6 * u.dir) % (Math.PI * 2);
+      pos.array[i*3]   = Math.cos(a) * ringRadius;
+      pos.array[i*3+1] = 0;
+      pos.array[i*3+2] = Math.sin(a) * ringRadius;
+    }
+    pos.needsUpdate = true;
+  });
+
+  // 碰撞点脉冲
+  const pulse = 1 + Math.sin(t * 3) * 0.1;
+  glowSprite.scale.set(30 * pulse, 30 * pulse, 1);
+  disc.material.opacity = 0.3 + Math.sin(t * 3) * 0.1;
+
+  // 事件推进
+  if (playing) {
+    const elapsed = ((performance.now() - eventStartTime) / 1000) * speed;
+    updateEventProgress(elapsed / eventDuration);
+    if (elapsed >= eventDuration) {
+      playing = false; setActive('btn-pause');
+    }
+  }
+
+  // 相机动画
+  if (cameraAnimating) {
+    const tt = Math.min(1, (performance.now() - animStart) / 1200);
+    const k = tt < 0.5 ? 2*tt*tt : 1 - Math.pow(-2*tt+2, 2)/2;
+    camera.position.lerpVectors(camFromPos, camToPos, k);
+    controls.target.lerpVectors(ctrlFromTarget, ctrlToTarget, k);
+    if (tt >= 1) cameraAnimating = false;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D 流体模拟</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: "PingFang SC", "Microsoft YaHei", Arial, sans-serif; color: #fff; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #title {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 20px; font-weight: 600; letter-spacing: 2px;
+    text-shadow: 0 0 12px rgba(80,180,255,0.8);
+    pointer-events: none; z-index: 10;
+  }
+
+  #topbar {
+    position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; z-index: 10;
+  }
+  #topbar button {
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    color: #e6f0ff; border: 1px solid rgba(120,180,255,0.3);
+    border-radius: 20px; padding: 8px 18px; cursor: pointer;
+    font-size: 13px; transition: all 0.2s;
+  }
+  #topbar button:hover { background: rgba(80,160,255,0.4); }
+  #topbar button.active {
+    background: rgba(80,160,255,0.55);
+    border-color: rgba(120,180,255,0.7);
+    box-shadow: 0 0 12px rgba(80,160,255,0.4);
+  }
+
+  #params {
+    position: fixed; top: 110px; right: 16px; width: 240px;
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 10px;
+    padding: 14px 16px; z-index: 10;
+  }
+  #params h3 { font-size: 13px; color: #9fd0ff; margin-bottom: 10px; }
+  #params .row { margin: 8px 0; }
+  #params label { font-size: 12px; color: #9fb4d8; display: block; margin-bottom: 3px; }
+  #params .v { float: right; color: #ffe08a; font-size: 12px; }
+  #params input[type=range] { width: 100%; accent-color: #5aaaff; }
+  #params button {
+    width: 100%; margin-top: 8px;
+    background: rgba(80,160,255,0.2); color: #e6f0ff;
+    border: 1px solid rgba(120,180,255,0.4); border-radius: 6px;
+    padding: 6px; cursor: pointer; font-size: 12px;
+  }
+  #params button:hover { background: rgba(80,160,255,0.4); }
+
+  #stats {
+    position: fixed; top: 60px; left: 16px;
+    background: rgba(10,20,40,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(120,180,255,0.25); border-radius: 8px;
+    padding: 10px 14px; font-size: 12px; z-index: 10;
+    min-width: 160px;
+  }
+  #stats .row { display: flex; justify-content: space-between; margin: 3px 0; }
+  #stats .k { color: #9fb4d8; }
+  #stats .v { color: #ffe08a; }
+
+  #tip {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #7fa8d8; z-index: 10; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="title">3D 流体模拟</div>
+
+<div id="topbar">
+  <button data-type="water" class="active">水流</button>
+  <button data-type="fire">火焰</button>
+  <button data-type="smoke">烟雾</button>
+</div>
+
+<div id="stats">
+  <div class="row"><span class="k">类型</span><span class="v" id="s-type">水流</span></div>
+  <div class="row"><span class="k">粒子数</span><span class="v" id="s-count">0</span></div>
+  <div class="row"><span class="k">FPS</span><span class="v" id="s-fps">0</span></div>
+</div>
+
+<div id="params">
+  <h3>参数控制</h3>
+  <div class="row">
+    <label>发射强度 <span class="v" id="v-emit">8</span></label>
+    <input type="range" id="r-emit" min="0" max="20" value="8" step="1" />
+  </div>
+  <div class="row">
+    <label>发射速度 <span class="v" id="v-speed">1.0</span></label>
+    <input type="range" id="r-speed" min="0" max="5" value="1.0" step="0.1" />
+  </div>
+  <div class="row">
+    <label>风力（X） <span class="v" id="v-wind">0.0</span></label>
+    <input type="range" id="r-wind" min="-2" max="2" value="0" step="0.1" />
+  </div>
+  <div class="row">
+    <label>重力（Y） <span class="v" id="v-gravity">-1.0</span></label>
+    <input type="range" id="r-gravity" min="-2" max="2" value="-1.0" step="0.1" />
+  </div>
+  <div class="row">
+    <label>粒子寿命 <span class="v" id="v-life">2.5</span></label>
+    <input type="range" id="r-life" min="0.5" max="5" value="2.5" step="0.1" />
+  </div>
+  <button id="btn-reset">重置参数</button>
+</div>
+
+<div id="tip">左键拖拽旋转 · 滚轮缩放 · 右键平移</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// 全局错误显示
+window.addEventListener('error', (e) => {
+  const stats = document.getElementById('stats');
+  if (stats) stats.innerHTML = `<div style="color:#ff8888">错误: ${e.message} (line ${e.lineno})</div>`;
+});
+
+// ============ Three.js 初始化 ============
+const container = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000008);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 5000);
+camera.position.set(0, 8, 30);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 5;
+controls.maxDistance = 200;
+controls.target.set(0, 4, 0);
+
+// 灯光（用于背景几何）
+scene.add(new THREE.AmbientLight(0x222233, 0.6));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.4);
+dirLight.position.set(20, 30, 10);
+scene.add(dirLight);
+
+// 背景：地面 + 喷头装置
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({ color: 0x111122, roughness: 0.9, metalness: 0.1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = 0;
+scene.add(ground);
+
+// 喷头（半透明发光圆环）
+const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x445566, metalness: 0.7, roughness: 0.3 });
+const nozzleBase = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 0.6, 24), nozzleMat);
+nozzleBase.position.set(0, 6, 0);
+scene.add(nozzleBase);
+const nozzleStem = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 6, 12), nozzleMat);
+nozzleStem.position.set(0, 9, 0);
+scene.add(nozzleStem);
+
+// 喷口（光源）
+const nozzleLight = new THREE.PointLight(0xffffff, 0.4, 10);
+nozzleLight.position.set(0, 6.3, 0);
+scene.add(nozzleLight);
+
+// ============ 粒子系统 ============
+const MAX_PARTICLES = 5000;
+const EMITTER = new THREE.Vector3(0, 5.5, 0);
+
+const FLUID_TYPES = {
+  water: {
+    name: '水流',
+    colorStart: new THREE.Color(0x66ccff),
+    colorEnd: new THREE.Color(0x0055aa),
+    gravity: -1.0, wind: 0, life: 2.5, size: 0.25,
+    opacity: 0.85, additive: false
+  },
+  fire: {
+    name: '火焰',
+    colorStart: new THREE.Color(0xffff66),
+    colorMid: new THREE.Color(0xff8833),
+    colorEnd: new THREE.Color(0xcc1111),
+    gravity: 1.2, wind: 0, life: 1.8, size: 0.5,
+    opacity: 1.0, additive: true
+  },
+  smoke: {
+    name: '烟雾',
+    colorStart: new THREE.Color(0xcccccc),
+    colorEnd: new THREE.Color(0x333344),
+    gravity: 0.4, wind: 0, life: 3.5, size: 0.8,
+    opacity: 0.6, additive: false
+  }
+};
+
+let currentType = 'water';
+const params = {
+  emit: 8,
+  speed: 1.0,
+  wind: 0,
+  gravity: FLUID_TYPES.water.gravity,
+  life: FLUID_TYPES.water.life
+};
+
+// 粒子数据（结构化数组以提高性能）
+const positions = new Float32Array(MAX_PARTICLES * 3);
+const colors = new Float32Array(MAX_PARTICLES * 3);
+const sizes = new Float32Array(MAX_PARTICLES);
+const alphas = new Float32Array(MAX_PARTICLES);
+const velocities = new Float32Array(MAX_PARTICLES * 3);
+const ages = new Float32Array(MAX_PARTICLES);  // 0 = 已死
+const lives = new Float32Array(MAX_PARTICLES);  // 总寿命
+const colStart = new THREE.Float32Array(MAX_PARTICLES * 3);
+const colEnd = new THREE.Float32Array(MAX_PARTICLES * 3);
+const colMid = new THREE.Float32Array(MAX_PARTICLES * 3);
+
+// 初始化所有粒子为已死
+for (let i = 0; i < MAX_PARTICLES; i++) {
+  ages[i] = 0; lives[i] = 1;
+  positions[i*3] = 0; positions[i*3+1] = -1000; positions[i*3+2] = 0;
+  alphas[i] = 0; sizes[i] = 0;
+}
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+geo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+geo.setAttribute('alpha', new THREE.BufferAttribute(alphas, 1));
+
+// 自定义 Shader 让粒子带圆形与透明度
+const mat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute float size;
+    attribute float alpha;
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vColor = color;
+      vAlpha = alpha;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = size * (300.0 / -mv.z);
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float d = length(c);
+      if (d > 0.5) discard;
+      float soft = 1.0 - smoothstep(0.3, 0.5, d);
+      gl_FragColor = vec4(vColor, vAlpha * soft);
+    }
+  `,
+  vertexColors: true
+});
+
+const points = new THREE.Points(geo, mat);
+scene.add(points);
+
+// 寻找空闲粒子
+let nextIdx = 0;
+function allocParticle() {
+  for (let n = 0; n < MAX_PARTICLES; n++) {
+    const i = nextIdx;
+    nextIdx = (nextIdx + 1) % MAX_PARTICLES;
+    if (ages[i] === 0 || ages[i] >= lives[i]) return i;
+  }
+  return -1;
+}
+
+function emitParticle(type) {
+  const cfg = FLUID_TYPES[type];
+  const i = allocParticle();
+  if (i < 0) return;
+  // 位置：在喷口附近小幅随机
+  positions[i*3]   = EMITTER.x + (Math.random() - 0.5) * 0.4;
+  positions[i*3+1] = EMITTER.y;
+  positions[i*3+2] = EMITTER.z + (Math.random() - 0.5) * 0.4;
+  // 速度：向下（流水）或向上（火焰/烟雾）+ 散开
+  const baseDir = type === 'water' ? -1 : 1;
+  const spread = 0.3;
+  velocities[i*3]   = (Math.random() - 0.5) * spread + params.wind * 0.5;
+  velocities[i*3+1] = baseDir * (Math.random() * 0.5 + 0.5) * params.speed;
+  velocities[i*3+2] = (Math.random() - 0.5) * spread;
+  // 寿命
+  ages[i] = 0.001;
+  lives[i] = params.life * (0.7 + Math.random() * 0.6);
+  // 颜色
+  colStart[i*3] = cfg.colorStart.r; colStart[i*3+1] = cfg.colorStart.g; colStart[i*3+2] = cfg.colorStart.b;
+  if (cfg.colorMid) { colMid[i*3] = cfg.colorMid.r; colMid[i*3+1] = cfg.colorMid.g; colMid[i*3+2] = cfg.colorMid.b; }
+  else { colMid[i*3] = cfg.colorEnd.r; colMid[i*3+1] = cfg.colorEnd.g; colMid[i*3+2] = cfg.colorEnd.b; }
+  colEnd[i*3] = cfg.colorEnd.r; colEnd[i*3+1] = cfg.colorEnd.g; colEnd[i*3+2] = cfg.colorEnd.b;
+  sizes[i] = cfg.size;
+  alphas[i] = cfg.opacity;
+}
+
+function updateParticles(dt) {
+  let alive = 0;
+  const gravity = params.gravity;
+  const wind = params.wind;
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    if (ages[i] === 0 || ages[i] >= lives[i]) {
+      alphas[i] = 0;
+      sizes[i] = 0;
+      continue;
+    }
+    ages[i] += dt;
+    if (ages[i] >= lives[i]) { alphas[i] = 0; sizes[i] = 0; continue; }
+    // 重力与风力
+    velocities[i*3+1] += gravity * dt;
+    velocities[i*3]   += wind * dt * 0.5;
+    // 阻尼
+    velocities[i*3]   *= 0.99;
+    velocities[i*3+1] *= 0.995;
+    velocities[i*3+2] *= 0.99;
+    // 位置
+    positions[i*3]   += velocities[i*3]   * dt;
+    positions[i*3+1] += velocities[i*3+1] * dt;
+    positions[i*3+2] += velocities[i*3+2] * dt;
+    // 触底反弹（水流）
+    if (currentType === 'water' && positions[i*3+1] < 0.1) {
+      positions[i*3+1] = 0.1;
+      velocities[i*3+1] *= -0.3;
+      velocities[i*3] *= 0.5;
+      velocities[i*3+2] *= 0.5;
+    }
+    // 颜色插值
+    const t = ages[i] / lives[i];
+    let r, g, b;
+    if (t < 0.5) {
+      const k = t * 2;
+      r = colStart[i*3] * (1 - k) + colMid[i*3] * k;
+      g = colStart[i*3+1] * (1 - k) + colMid[i*3+1] * k;
+      b = colStart[i*3+2] * (1 - k) + colMid[i*3+2] * k;
+    } else {
+      const k = (t - 0.5) * 2;
+      r = colMid[i*3] * (1 - k) + colEnd[i*3] * k;
+      g = colMid[i*3+1] * (1 - k) + colEnd[i*3+1] * k;
+      b = colMid[i*3+2] * (1 - k) + colEnd[i*3+2] * k;
+    }
+    colors[i*3] = r; colors[i*3+1] = g; colors[i*3+2] = b;
+    // 透明度淡出
+    const fade = 1 - t;
+    alphas[i] = fade * fade * FLUID_TYPES[currentType].opacity;
+    alive++;
+  }
+  geo.attributes.position.needsUpdate = true;
+  geo.attributes.color.needsUpdate = true;
+  geo.attributes.size.needsUpdate = true;
+  geo.attributes.alpha.needsUpdate = true;
+  return alive;
+}
+
+// ============ UI 绑定 ============
+document.querySelectorAll('#topbar button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const type = btn.dataset.type;
+    currentType = type;
+    document.querySelectorAll('#topbar button').forEach(b => b.classList.toggle('active', b === btn));
+    document.getElementById('s-type').textContent = FLUID_TYPES[type].name;
+    // 切换时重置部分参数到该流体的典型值
+    params.gravity = FLUID_TYPES[type].gravity;
+    document.getElementById('r-gravity').value = params.gravity;
+    document.getElementById('v-gravity').textContent = params.gravity.toFixed(1);
+    params.life = FLUID_TYPES[type].life;
+    document.getElementById('r-life').value = params.life;
+    document.getElementById('v-life').textContent = params.life.toFixed(1);
+  });
+});
+
+function bindSlider(id, valId, key, fmt = v => v.toFixed(1)) {
+  const r = document.getElementById(id);
+  const v = document.getElementById(valId);
+  r.addEventListener('input', () => {
+    const val = parseFloat(r.value);
+    params[key] = val;
+    v.textContent = fmt(val);
+  });
+}
+bindSlider('r-emit', 'v-emit', 'emit', v => v.toFixed(0));
+bindSlider('r-speed', 'v-speed', 'speed');
+bindSlider('r-wind', 'v-wind', 'wind');
+bindSlider('r-gravity', 'v-gravity', 'gravity');
+bindSlider('r-life', 'v-life', 'life');
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  params.emit = 8; params.speed = 1.0; params.wind = 0;
+  params.gravity = FLUID_TYPES[currentType].gravity;
+  params.life = FLUID_TYPES[currentType].life;
+  document.getElementById('r-emit').value = params.emit; document.getElementById('v-emit').textContent = '8';
+  document.getElementById('r-speed').value = params.speed; document.getElementById('v-speed').textContent = '1.0';
+  document.getElementById('r-wind').value = params.wind; document.getElementById('v-wind').textContent = '0.0';
+  document.getElementById('r-gravity').value = params.gravity; document.getElementById('v-gravity').textContent = params.gravity.toFixed(1);
+  document.getElementById('r-life').value = params.life; document.getElementById('v-life').textContent = params.life.toFixed(1);
+});
+
+// ============ FPS 统计 ============
+let lastTime = performance.now();
+let frames = 0;
+let fps = 0;
+let emitAccum = 0;
+
+// ============ 动画循环 ============
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+
+  // 发射
+  emitAccum += params.emit * dt * 60;
+  const emitCount = Math.floor(emitAccum);
+  emitAccum -= emitCount;
+  for (let i = 0; i < emitCount; i++) emitParticle(currentType);
+
+  const alive = updateParticles(dt);
+  document.getElementById('s-count').textContent = alive;
+
+  // FPS
+  frames++;
+  const now = performance.now();
+  if (now - lastTime >= 500) {
+    fps = Math.round(frames * 1000 / (now - lastTime));
+    document.getElementById('s-fps').textContent = fps;
+    frames = 0; lastTime = now;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
